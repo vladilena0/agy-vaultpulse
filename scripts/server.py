@@ -1306,6 +1306,20 @@ def _scan_skills_in_dir(skills_root: Path, domain: str, kit_id: str) -> list[dic
     if not skills_root.exists():
         return []
     out: list[dict[str, Any]] = []
+    # 兼容直接放在 skills/SKILL.md 的单根技能结构（如 android-cli-plugin）
+    root_sm = skills_root / "SKILL.md"
+    if root_sm.exists():
+        fm, _ = _parse_frontmatter(root_sm.read_text(encoding="utf-8", errors="ignore"))
+        sid = fm.get("name") or skills_root.parent.name
+        summary = (fm.get("description") or sid)[:72]
+        out.append({
+            "id": sid,
+            "name": sid,
+            "domain": domain,
+            "kit_id": kit_id,
+            "skill_path": str(root_sm),
+            "summary": summary,
+        })
     for d in sorted(skills_root.iterdir()):
         if not d.is_dir() or d.name.startswith("."):
             continue
