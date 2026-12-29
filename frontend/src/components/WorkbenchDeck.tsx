@@ -108,8 +108,7 @@ export function WorkbenchDeck({
   const [activeKitId, setActiveKitId] = useState<string>("core");
   const [skillQuery, setSkillQuery] = useState("");
   const [switchesOpen, setSwitchesOpen] = useState(false);
-  const [extraOpen, setExtraOpen] = useState(false);
-  const [extraQuery, setExtraQuery] = useState("");
+  const [unitQuery, setUnitQuery] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
   const guideDialogRef = useRef<HTMLDialogElement | null>(null);
@@ -482,103 +481,61 @@ export function WorkbenchDeck({
               </div>
             )}
 
-            {(() => {
-              const primaryUnits = state.units.filter((u) => u.domain !== "extra");
-              const extraUnits = state.units.filter((u) => u.domain === "extra");
-              const eq = extraQuery.trim().toLowerCase();
-              const filteredExtra = extraUnits.filter(
-                (u) => !eq || u.label.toLowerCase().includes(eq) || u.id.toLowerCase().includes(eq) || u.summary.toLowerCase().includes(eq),
+            {state.units.length > 0 && (() => {
+              const uq = unitQuery.trim().toLowerCase();
+              const sortedUnits = [...state.units].sort((a, b) => {
+                if (a.enabled !== b.enabled) return a.enabled ? -1 : 1;
+                const aExtra = a.domain === "extra" ? 1 : 0;
+                const bExtra = b.domain === "extra" ? 1 : 0;
+                if (aExtra !== bExtra) return aExtra - bExtra;
+                return a.label.localeCompare(b.label);
+              });
+              const filteredUnits = sortedUnits.filter(
+                (u) => !uq || u.label.toLowerCase().includes(uq) || u.id.toLowerCase().includes(uq) || u.summary.toLowerCase().includes(uq),
               );
-              const extraOnCount = extraUnits.filter((u) => u.enabled).length;
+              const onCount = state.units.filter((u) => u.enabled).length;
               return (
-                <>
-                  {primaryUnits.length > 0 && (
-                    <div className="space-y-1.5">
-                      <div className="wb-group-label">插件与 MCP 服务</div>
-                      <div className="wb-toggle-grid">
-                        {primaryUnits.map((u) => {
-                          const busy = busyKey === `unit:${u.kind}:${u.id}`;
-                          return (
-                            <button
-                              key={`${u.kind}-${u.id}`}
-                              type="button"
-                              disabled={Boolean(busyKey)}
-                              data-on={u.enabled}
-                              title={u.summary}
-                              onClick={() => void handleToggleUnit(u.id, u.kind, !u.enabled)}
-                              className="wb-toggle-pill"
-                            >
-                              <span className="wb-dot" data-on={u.enabled ? "true" : "false"} />
-                              <span className="truncate font-medium">{u.label}</span>
-                              <span className="font-tabular text-[10px] opacity-60 ml-auto uppercase">
-                                {busy ? "…" : u.kind === "mcp" ? "MCP" : ""}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
+                <div className="space-y-2">
+                  <div className="wb-group-label">
+                    插件与 MCP（{state.units.length}
+                    {onCount > 0 ? ` · 已开 ${onCount}` : ""}）
+                  </div>
+                  {state.units.length > 10 && (
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-[var(--pg-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="search"
+                        value={unitQuery}
+                        onChange={(e) => setUnitQuery(e.target.value)}
+                        placeholder={`筛选 ${state.units.length} 个插件 / MCP…`}
+                        aria-label="筛选插件与 MCP"
+                        className="pg-input pl-8 py-1 text-[12px]"
+                      />
                     </div>
                   )}
-
-                  {extraUnits.length > 0 && (
-                    <div className="space-y-2 pt-1 border-t border-[var(--pg-border)]">
-                      <button
-                        type="button"
-                        onClick={() => setExtraOpen((v) => !v)}
-                        aria-expanded={extraOpen}
-                        className="w-full flex items-center justify-between bg-transparent border-0 p-0 cursor-pointer text-left"
-                      >
-                        <div className="wb-group-label">
-                          其他已装插件与 MCP（{extraUnits.length}
-                          {extraOnCount > 0 ? ` · 已开 ${extraOnCount}` : ""}）
-                        </div>
-                        {extraOpen ? (
-                          <ChevronUp className="w-3.5 h-3.5 text-[var(--pg-muted)]" />
-                        ) : (
-                          <ChevronDown className="w-3.5 h-3.5 text-[var(--pg-muted)]" />
-                        )}
-                      </button>
-
-                      {extraOpen && (
-                        <div className="space-y-2">
-                          <div className="relative">
-                            <Search className="w-3.5 h-3.5 text-[var(--pg-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                            <input
-                              type="search"
-                              value={extraQuery}
-                              onChange={(e) => setExtraQuery(e.target.value)}
-                              placeholder={`筛选 ${extraUnits.length} 个插件 / MCP…`}
-                              aria-label="筛选其他已装插件"
-                              className="pg-input pl-8 py-1 text-[12px]"
-                            />
-                          </div>
-                          <div className="wb-toggle-grid">
-                            {filteredExtra.map((u) => {
-                              const busy = busyKey === `unit:${u.kind}:${u.id}`;
-                              return (
-                                <button
-                                  key={`${u.kind}-${u.id}`}
-                                  type="button"
-                                  disabled={Boolean(busyKey)}
-                                  data-on={u.enabled}
-                                  title={u.summary}
-                                  onClick={() => void handleToggleUnit(u.id, u.kind, !u.enabled)}
-                                  className="wb-toggle-pill"
-                                >
-                                  <span className="wb-dot" data-on={u.enabled ? "true" : "false"} />
-                                  <span className="truncate font-medium">{u.label}</span>
-                                  <span className="font-tabular text-[10px] opacity-60 ml-auto uppercase">
-                                    {busy ? "…" : u.kind === "mcp" ? "MCP" : ""}
-                                  </span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </>
+                  <div className="wb-toggle-grid">
+                    {filteredUnits.map((u) => {
+                      const busy = busyKey === `unit:${u.kind}:${u.id}`;
+                      return (
+                        <button
+                          key={`${u.kind}-${u.id}`}
+                          type="button"
+                          disabled={Boolean(busyKey)}
+                          data-on={u.enabled}
+                          title={u.summary}
+                          onClick={() => void handleToggleUnit(u.id, u.kind, !u.enabled)}
+                          className="wb-toggle-pill"
+                        >
+                          <span className="wb-dot" data-on={u.enabled ? "true" : "false"} />
+                          <span className="truncate font-medium">{u.label}</span>
+                          <span className="font-tabular text-[10px] opacity-60 ml-auto uppercase">
+                            {busy ? "…" : u.kind === "mcp" ? "MCP" : ""}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               );
             })()}
           </div>
