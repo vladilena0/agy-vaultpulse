@@ -1074,24 +1074,24 @@ DEFAULT_PROTECTED_PLUGINS: tuple[str, ...] = ("vaultpulse",)
 DEFAULT_WORKFLOW_RECIPES: tuple[dict[str, str], ...] = (
     {
         "id": "wf-tdd",
-        "title": "测试驱动实现",
-        "tag": "工程",
+        "title": "TDD",
+        "tag": "开发",
         "domain": "backend",
         "summary": "先写失败用例（红-绿-重构），再最小化实现功能或修 Bug",
         "prompt": "Please follow a strict Test-Driven Development (red-green-refactor) loop for the upcoming task: write a failing test first, implement the minimal fix/feature, and verify all tests pass. Ask me what feature or bug we are tackling first:",
     },
     {
         "id": "wf-debug",
-        "title": "根因排障",
-        "tag": "排障",
+        "title": "排障",
+        "tag": "开发",
         "domain": "core",
         "summary": "先定位真实根因与复现路径，再给出最小安全修复与回归护栏",
         "prompt": "Help me perform systematic root-cause debugging for the upcoming issue: reproduce first, isolate the exact root cause before editing, apply the minimal fix, and state how we verify it. Ask me for the failing test, error log, or unexpected behavior:",
     },
     {
         "id": "wf-review",
-        "title": "代码质量审查",
-        "tag": "审查",
+        "title": "审查",
+        "tag": "开发",
         "domain": "frontend",
         "summary": "从正确性、边界条件、性能与安全四个维度审阅改动或 Diff",
         "prompt": "Conduct a concise multi-axis code review (correctness, edge cases, security, performance, maintainability) for the upcoming diff or module, categorizing real findings by severity. Ask me which files, commit, or diff to review:",
@@ -1352,7 +1352,7 @@ def get_workbench_state() -> dict[str, Any]:
     kits_out: list[dict[str, Any]] = [
         {
             "id": "core",
-            "label": "全局技能",
+            "label": "全局",
             "domain": "core",
             "summary": f"常驻全局技能目录（当前 {len(core_skills)} 个）",
             "enabled": True,
@@ -1401,7 +1401,7 @@ def get_workbench_state() -> dict[str, Any]:
     if extra_plugin_skills:
         kits_out.append({
             "id": "extra-skills",
-            "label": "其他插件",
+            "label": "其他",
             "domain": "extra",
             "summary": f"其余已装/已禁用插件自带 Skill（共 {len(extra_plugin_skills)} 个，可直接单唤）",
             "enabled": False,

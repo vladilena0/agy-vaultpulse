@@ -27,27 +27,27 @@ const FALLBACK_RECIPES: WorkflowRecipe[] = [
   {
     id: "wf-tdd",
     domain: "backend",
-    title: "测试驱动实现",
+    title: "TDD",
     summary: "先写失败用例（红-绿-重构），再最小化实现功能或修 Bug",
-    tag: "工程",
+    tag: "开发",
     prompt:
       "Please follow a strict Test-Driven Development (red-green-refactor) loop for the upcoming task: write a failing test first, implement the minimal fix/feature, and verify all tests pass. Ask me what feature or bug we are tackling first:",
   },
   {
     id: "wf-debug",
     domain: "core",
-    title: "根因排障",
+    title: "排障",
     summary: "先定位真实根因与复现路径，再给出最小安全修复与回归护栏",
-    tag: "排障",
+    tag: "开发",
     prompt:
       "Help me perform systematic root-cause debugging for the upcoming issue: reproduce first, isolate the exact root cause before editing, apply the minimal fix, and state how we verify it. Ask me for the failing test, error log, or unexpected behavior:",
   },
   {
     id: "wf-review",
     domain: "frontend",
-    title: "代码质量审查",
+    title: "审查",
     summary: "从正确性、边界条件、性能与安全四个维度审阅改动或 Diff",
-    tag: "审查",
+    tag: "开发",
     prompt:
       "Conduct a concise multi-axis code review (correctness, edge cases, security, performance, maintainability) for the upcoming diff or module, categorizing real findings by severity. Ask me which files, commit, or diff to review:",
   },
@@ -193,11 +193,11 @@ export function WorkbenchDeck({
 
   return (
     <div className="wb-shell">
-      {/* 1. 工程模式切换条 */}
-      <section aria-label="工程模式" className="wb-card">
+      {/* 1. 模式切换条 */}
+      <section aria-label="模式" className="wb-card">
         <div className="wb-card-head">
           <div className="flex items-center gap-2 min-w-0">
-            <h2 className="wb-section-title">工程模式</h2>
+            <h2 className="wb-section-title">模式</h2>
             <span className="wb-status-pill" data-custom={state?.active_mode === "custom" || Boolean(error)}>
               {error
                 ? "待重载插件"
@@ -430,15 +430,15 @@ export function WorkbenchDeck({
         </div>
       </section>
 
-      {/* 4. 技能包 · 插件 · MCP */}
-      <section aria-label="技能包 · 插件 · MCP" className="wb-card">
+      {/* 4. 插件与 MCP */}
+      <section aria-label="插件与 MCP" className="wb-card">
         <button
           type="button"
           onClick={() => setSwitchesOpen((v) => !v)}
           aria-expanded={switchesOpen}
           className="wb-card-head w-full bg-transparent border-0 p-0 cursor-pointer text-left"
         >
-          <h2 className="wb-section-title">技能包 · 插件 · MCP</h2>
+          <h2 className="wb-section-title">插件与 MCP</h2>
           {switchesOpen ? (
             <ChevronUp className="w-4 h-4 text-[var(--pg-muted)]" />
           ) : (
@@ -450,7 +450,7 @@ export function WorkbenchDeck({
           <div className="space-y-3 pt-1">
             {state.kits.some((k) => !k.locked) && (
               <div className="space-y-1.5">
-                <div className="wb-group-label">技能插件包（Skill Kits）</div>
+                <div className="wb-group-label">技能包</div>
                 <div className="wb-toggle-grid">
                   {state.kits
                     .filter((k) => !k.locked)
@@ -493,7 +493,7 @@ export function WorkbenchDeck({
               return (
                 <div className="space-y-2">
                   <div className="wb-group-label">
-                    插件与 MCP（{state.units.length}
+                    插件 · MCP（{state.units.length}
                     {onCount > 0 ? ` · 已开 ${onCount}` : ""}）
                   </div>
                   {state.units.length > 10 && (
@@ -542,7 +542,7 @@ export function WorkbenchDeck({
       <dialog
         ref={guideDialogRef}
         className="pg-dialog"
-        aria-label="工坊与分工使用说明"
+        aria-label="使用说明"
         onClose={() => setGuideOpen(false)}
         onClick={(e) => {
           if (e.target === guideDialogRef.current) setGuideOpen(false);
@@ -550,7 +550,7 @@ export function WorkbenchDeck({
       >
         <div className="p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="m-0 text-[15px] font-semibold text-[var(--pg-ink)]">工坊与角色分工说明</h3>
+            <h3 className="m-0 text-[15px] font-semibold text-[var(--pg-ink)]">使用说明</h3>
             <button
               type="button"
               onClick={() => setGuideOpen(false)}
@@ -563,20 +563,20 @@ export function WorkbenchDeck({
 
           <div className="space-y-3 text-[12.5px] leading-[1.6] text-[var(--pg-muted)]">
             <div>
-              <p className="m-0 font-semibold text-[var(--pg-ink)]">1. 四类任务分工（车场 & 邮局自动映射）</p>
+              <p className="m-0 font-semibold text-[var(--pg-ink)]">1. 四类任务</p>
               <p className="m-0 mt-1">
                 新建任务时可自选或靠关键词自动识别为 <b>前端设计 / 后端基建 / 学习研读 / 紧急抢修</b> 四类，分别对应 4 款手绘车辆与 4 款火漆信封。
               </p>
             </div>
             <div>
-              <p className="m-0 font-semibold text-[var(--pg-ink)]">2. 全局自动扫描与两类生效时机</p>
+              <p className="m-0 font-semibold text-[var(--pg-ink)]">2. 生效时机</p>
               <p className="m-0 mt-1">
-                工坊自动扫描 <code className="font-tabular text-[11.5px]">{state?.config_dir || "~/.gemini/config"}</code> 下的全部 Skill、插件（含已禁用）与 MCP：<b>工作流与单个 Skill</b> 点启动/附入在当前对话立刻生效；<b>工程模式与插件/MCP 开关</b> 写入配置后在新对话生效（休眠 MCP 安全归档至 <code>mcp_vault.json</code>）。
+                工坊自动扫描 <code className="font-tabular text-[11.5px]">{state?.config_dir || "~/.gemini/config"}</code> 下的全部 Skill、插件（含已禁用）与 MCP：<b>工作流与单个 Skill</b> 点启动/附入在当前对话立刻生效；<b>模式与插件/MCP 开关</b> 写入配置后在新对话生效（休眠 MCP 安全归档至 <code>mcp_vault.json</code>）。
               </p>
             </div>
             <div>
               <div className="flex items-center justify-between gap-2">
-                <p className="m-0 font-semibold text-[var(--pg-ink)]">3. 定制工程模式与工作流</p>
+                <p className="m-0 font-semibold text-[var(--pg-ink)]">3. 自定义配置</p>
                 <button
                   type="button"
                   onClick={() => void copyText(WORKBENCH_SETTINGS_SNIPPET, "wb-tpl", "已复制工坊配置模板")}
