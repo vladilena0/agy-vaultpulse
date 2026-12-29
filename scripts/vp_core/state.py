@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -189,12 +190,14 @@ def clean_url(raw: Any) -> str | None:
 
 @contextlib.contextmanager
 def file_lock(path: Path) -> Iterator[None]:
-    """对同路径的读-改-写临界区加进程级互斥文件锁，防止多会话并发覆写配置或笔记。"""
+    """对同路径的读-改-写临界区加进程级互斥文件锁；锁文件统一放在 DATA_DIR/locks 下，避免污染用户 Git 仓库。"""
     if fcntl is None:
         yield
         return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    lock_path = path.parent / f".{path.name}.vp.lock"
+    locks_dir = DATA_DIR / "locks"
+    locks_dir.mkdir(parents=True, exist_ok=True)
+    digest = hashlib.sha256(str(path.resolve()).encode("utf-8")).hexdigest()[:16]
+    lock_path = locks_dir / f"{digest}.lock"
     fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)

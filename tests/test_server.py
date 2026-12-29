@@ -345,6 +345,9 @@ class VaultPulseServerE2ETest(unittest.TestCase):
         self.assertEqual(mcp_p.stat().st_mode & 0o777, 0o600)
         self.assertEqual((self.config_dir / "mcp_vault.json").stat().st_mode & 0o777, 0o600)
         self.assertEqual(pk_p.stat().st_mode & 0o777, 0o644)
+        # 锁文件须收敛于 data_dir/locks，不得污染用户 Vault 或 config 目录
+        self.assertEqual(list(self.vault_dir.rglob("*.vp.lock")), [])
+        self.assertEqual(list(self.config_dir.rglob("*.vp.lock")), [])
 
     def test_apply_mode_respects_explicit_chrome_devtools_plugin(self) -> None:
         custom_data = self.tmp / "cdp-mode-data"
