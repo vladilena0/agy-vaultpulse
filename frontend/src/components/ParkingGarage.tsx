@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Archive,
   Check,
@@ -10,7 +10,7 @@ import {
 import type { VaultItem } from "../api/schema";
 import type { DispatchJob } from "../state/dispatchMachine";
 import { useCameraDolly } from "../state/useCameraDolly";
-import { useSafeTimers } from "../state/useSafeTimers";
+import { useStageActions } from "../state/useStageActions";
 import {
   COURTYARD_QUEUE_SLOTS,
   GHIBLI_ASSETS,
@@ -19,7 +19,6 @@ import {
   VEHICLE_WIDE_WIDTH_PCT,
   inferVehicleRole,
   shortPlateTitle,
-  slotNumber,
 } from "./PixelVehicles";
 import { StageDockAndArchive } from "./StageDockAndArchive";
 
@@ -87,18 +86,34 @@ export function ParkingGarage({
   onRetry,
 }: ParkingGarageProps) {
   const { isWide, canvasRef } = useCameraDolly();
-  const { schedule, wait } = useSafeTimers();
-  const [completingIds, setCompletingIds] = useState<Set<string>>(() => new Set());
-  const [exitingIds, setExitingIds] = useState<Set<string>>(() => new Set());
-  const [dispatchingId, setDispatchingId] = useState<string | null>(null);
   const [activeVehicleId, setActiveVehicleId] = useState<string | null>(null);
   const [queueSpreadOpen, setQueueSpreadOpen] = useState(false);
   const [archivedOpen, setArchivedOpen] = useState(false);
-  const [localGateOpen, setLocalGateOpen] = useState(false);
 
   const isNight = theme === "dark";
-  const parkedItems = items.filter((x) => x.status !== "done");
-  const archivedItems = items.filter((x) => x.status === "done");
+  const handleItemExited = useCallback((id: string) => {
+    setActiveVehicleId((cur) => (cur === id ? null : cur));
+  }, []);
+
+  const hasOverflow = items.filter((x) => x.status !== "done").length > GHIBLI_WIDE_BAYS.length;
+  const {
+    completingIds,
+    exitingIds,
+    dispatchingId,
+    localGateOpen,
+    handleCompleteWithMotion,
+    handleDispatch,
+  } = useStageActions({
+    shouldOpenGateOnComplete: hasOverflow,
+    shouldOpenGateOnDispatch: false,
+    onCompleteItem,
+    onDispatchItem,
+    onItemExited: handleItemExited,
+  });
+
+  // 退场动画进行中的条目保留在画布，确保 420ms 左下石拱门驶离动画完整播放后再移入归档
+  const parkedItems = items.filter((x) => x.status !== "done" || exitingIds.has(x.id));
+  const archivedItems = items.filter((x) => x.status === "done" && !exitingIds.has(x.id));
 
   const bayItems = parkedItems.slice(0, GHIBLI_WIDE_BAYS.length);
   const visibleQueueItems = parkedItems.slice(
@@ -123,48 +138,6 @@ export function ParkingGarage({
   useEffect(() => {
     if (overflowItems.length === 0 && queueSpreadOpen) setQueueSpreadOpen(false);
   }, [overflowItems.length, queueSpreadOpen]);
-
-  const handleCompleteWithMotion = async (item: VaultItem) => {
-    // 若门外有候车排队，场内驶离同步抬起入口道闸迎接 1 号候车补位
-    if (overflowItems.length > 0) setLocalGateOpen(true);
-    setCompletingIds((prev) => new Set(prev).add(item.id));
-    try {
-      await onCompleteItem(item);
-      setCompletingIds((prev) => {
-        const next = new Set(prev);
-        next.delete(item.id);
-        return next;
-      });
-      setExitingIds((prev) => new Set(prev).add(item.id));
-      await wait(420);
-    } catch {
-      setCompletingIds((prev) => {
-        const next = new Set(prev);
-        next.delete(item.id);
-        return next;
-      });
-      setLocalGateOpen(false);
-      return;
-    } finally {
-      setExitingIds((prev) => {
-        const next = new Set(prev);
-        next.delete(item.id);
-        return next;
-      });
-      setActiveVehicleId((cur) => (cur === item.id ? null : cur));
-      schedule(() => setLocalGateOpen(false), 380);
-    }
-  };
-
-  const handleDispatch = async (item: VaultItem) => {
-    setDispatchingId(item.id);
-    try {
-      await onDispatchItem(item);
-      await wait(260);
-    } finally {
-      setDispatchingId(null);
-    }
-  };
 
   if (error) {
     return (
@@ -285,6 +258,12 @@ export function ParkingGarage({
                     data-active={isFocused}
                     onMouseEnter={() => setActiveVehicleId(item.id)}
                     onMouseLeave={() => setActiveVehicleId((cur) => (cur === item.id ? null : cur))}
+                    onFocus={() => setActiveVehicleId(item.id)}
+                    onBlur={(e) => {
+                      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                        setActiveVehicleId((cur) => (cur === item.id ? null : cur));
+                      }
+                    }}
                     className={`gh-vehicle-slot ${motionClass}`}
                     style={{
                       left: `${bay.cx}%`,
@@ -406,6 +385,12 @@ export function ParkingGarage({
                   data-active={isFocused}
                   onMouseEnter={() => setActiveVehicleId(item.id)}
                   onMouseLeave={() => setActiveVehicleId((cur) => (cur === item.id ? null : cur))}
+                  onFocus={() => setActiveVehicleId(item.id)}
+                  onBlur={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                      setActiveVehicleId((cur) => (cur === item.id ? null : cur));
+                    }
+                  }}
                   className="gh-vehicle-slot gh-queue-vehicle"
                   style={{
                     left: `${qslot.cx}%`,

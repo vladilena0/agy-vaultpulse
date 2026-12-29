@@ -7,15 +7,14 @@
     "dev": "vite --port 5176",
     "build": "tsc -b && vite build",
     "build:plugin": "tsc -b && SINGLE_FILE=1 vite build && cp dist-single/index.html ../scripts/app.html",
-    "test": "node --test src/state/dispatchMachine.test.ts",
+    "test": "node --test src/state/dispatchMachine.test.ts src/api/schema.test.ts",
     "preview": "vite preview --port 4176"
   },
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "^2.2.0",
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",
-    "react-dom": "^19.1.0",
-    "zod": "^3.25.0"
+    "react-dom": "^19.1.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.7",

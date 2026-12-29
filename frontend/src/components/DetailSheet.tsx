@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ExternalLink, FileText, Loader2, Paperclip, Trash2, X } from "lucide-react";
 import {
   ItemPatchSchema,
@@ -57,9 +57,18 @@ export function DetailSheet({
   const [url, setUrl] = useState("");
   const [errMsg, setErrMsg] = useState<string | null>(null);
   const [confirmDel, setConfirmDel] = useState(false);
+  const titleInputRef = useRef<HTMLInputElement | null>(null);
+  const prevFocusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    if (!item) return;
+    if (!item) {
+      prevFocusRef.current?.focus?.();
+      prevFocusRef.current = null;
+      return;
+    }
+    if (!prevFocusRef.current && document.activeElement instanceof HTMLElement) {
+      prevFocusRef.current = document.activeElement;
+    }
     setTitle(item.title);
     setStatus(item.status);
     setPriority(item.priority);
@@ -68,6 +77,7 @@ export function DetailSheet({
     setUrl(item.url ?? "");
     setErrMsg(null);
     setConfirmDel(false);
+    titleInputRef.current?.focus({ preventScroll: true });
   }, [item]);
 
   if (!item) return null;
@@ -105,10 +115,12 @@ export function DetailSheet({
 
   return (
     <div className="fixed inset-0 z-40 flex justify-end">
-      <div aria-hidden="true" onClick={onClose} className="fixed inset-0 bg-black/35" />
+      <div aria-hidden="true" onClick={onClose} className="fixed inset-0 bg-black/35 overscroll-contain" />
       <aside
+        role="dialog"
+        aria-modal="true"
         aria-label="详情"
-        className="pg-sheet relative z-10 w-full sm:w-[380px] h-full flex flex-col"
+        className="pg-sheet relative z-10 w-full sm:w-[380px] h-full flex flex-col overscroll-contain"
       >
         <div className="flex items-center justify-between gap-2 px-5 py-3.5 border-b border-[var(--pg-border)]">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -222,6 +234,7 @@ export function DetailSheet({
               标题
             </label>
             <input
+              ref={titleInputRef}
               id="sheet-title"
               name="sheetTitle"
               type="text"

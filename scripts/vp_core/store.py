@@ -33,68 +33,109 @@ CREATE TABLE IF NOT EXISTS meta (
 );
 """
 
+# 进程级已初始化库缓存：避免每次工具调用重复执行建表 DDL 与 WAL 模式探测
+_INITIALIZED_DBS: set[str] = set()
 
-def connect() -> sqlite3.Connection:
+
+def _escape_like(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def connect(*, enable_wal: bool = False) -> sqlite3.Connection:
     p = state.db_path()
     p.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(p, timeout=10.0)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL;")
+    if enable_wal:
+        conn.execute("PRAGMA journal_mode=WAL;")
     conn.execute("PRAGMA busy_timeout=5000;")
     conn.execute("PRAGMA synchronous=NORMAL;")
     return conn
 
 
 def init_db() -> None:
-    with connect() as conn:
+    p = state.db_path()
+    key = str(p.resolve())
+    if key in _INITIALIZED_DBS and p.exists():
+        return
+    with connect(enable_wal=True) as conn:
         conn.executescript(SCHEMA_SQL)
         cnt = conn.execute("SELECT COUNT(*) AS c FROM items").fetchone()["c"]
+    _INITIALIZED_DBS.add(key)
     if cnt == 0 and state.vault_exists():
-        sync_obsidian()
+        sync_obsidian(force=True)
 
 
 def _row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
     return {k: row[k] for k in row.keys()}
 
 
-def sync_obsidian() -> dict[str, Any]:
+def sync_obsidian(*, force: bool = False) -> dict[str, Any]:
     vd = state.vault_dir()
     if vd is None or not vd.exists():
         raise ValueError("尚未配置 Obsidian Vault 目录，可在 settings.json 中设置 vault_dir")
+
+    fingerprint = obsidian.vault_fingerprint()
+    revision = obsidian.parking_revision()
+
+    # 非强制同步时，若 Vault 文件元数据指纹未变且库中已有同步记录，直接零写盘短路返回
+    if not force and fingerprint:
+        with connect() as conn:
+            fp_row = conn.execute("SELECT value FROM meta WHERE key='last_sync_fingerprint'").fetchone()
+            if fp_row and str(fp_row["value"]) == fingerprint:
+                total = int(conn.execute("SELECT COUNT(*) AS c FROM items").fetchone()["c"])
+                if total > 0:
+                    ts_row = conn.execute("SELECT value FROM meta WHERE key='last_synced_at'").fetchone()
+                    open_parking_ids = [
+                        str(r["id"])
+                        for r in conn.execute(
+                            "SELECT id FROM items WHERE kind='parking' AND status!='done' ORDER BY code ASC"
+                        ).fetchall()
+                    ]
+                    return {
+                        "imported": 0,
+                        "total": total,
+                        "synced_at": str(ts_row["value"]) if ts_row else "",
+                        "revision": revision,
+                        "open_parking_ids": open_parking_ids,
+                        "skipped": True,
+                    }
+
     seed = obsidian.load_obsidian_seed()
     now_str = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
     seed_ids = {it["id"] for it in seed}
-    revision = obsidian.parking_revision()
     with connect() as conn:
-        for it in seed:
-            # 停车位同步时保留面板内指定的分类(category)与关联链接(url)，避免重开自动同步误覆盖
-            conn.execute(
-                """
-                INSERT INTO items (id, code, kind, title, subtitle, status, priority, category, summary, url, source_note, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(id) DO UPDATE SET
-                  code=excluded.code,
-                  title=excluded.title,
-                  subtitle=excluded.subtitle,
-                  status=excluded.status,
-                  category=CASE
-                    WHEN items.kind='parking' AND items.category NOT IN ('', '灵感停车位') THEN items.category
-                    ELSE excluded.category
-                  END,
-                  summary=excluded.summary,
-                  url=CASE
-                    WHEN items.kind='parking' AND excluded.url IS NULL THEN items.url
-                    ELSE excluded.url
-                  END,
-                  source_note=excluded.source_note,
-                  updated_at=excluded.updated_at
-                """,
+        # 停车位同步时保留面板内指定的分类(category)与关联链接(url)，避免重开自动同步误覆盖
+        conn.executemany(
+            """
+            INSERT INTO items (id, code, kind, title, subtitle, status, priority, category, summary, url, source_note, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+              code=excluded.code,
+              title=excluded.title,
+              subtitle=excluded.subtitle,
+              status=excluded.status,
+              category=CASE
+                WHEN items.kind='parking' AND items.category NOT IN ('', '灵感停车位') THEN items.category
+                ELSE excluded.category
+              END,
+              summary=excluded.summary,
+              url=CASE
+                WHEN items.kind='parking' AND excluded.url IS NULL THEN items.url
+                ELSE excluded.url
+              END,
+              source_note=excluded.source_note,
+              updated_at=excluded.updated_at
+            """,
+            [
                 (
                     it["id"], it["code"], it["kind"], it["title"], it["subtitle"],
                     it["status"], it["priority"], it["category"], it["summary"],
                     it["url"], it["source_note"], it["updated_at"],
-                ),
-            )
+                )
+                for it in seed
+            ],
+        )
         existing_sourced = [
             r["id"]
             for r in conn.execute("SELECT id FROM items WHERE source_note IS NOT NULL").fetchall()
@@ -103,10 +144,13 @@ def sync_obsidian() -> dict[str, Any]:
         if stale_ids:
             ph = ",".join("?" for _ in stale_ids)
             conn.execute(f"DELETE FROM items WHERE id IN ({ph})", stale_ids)
-        conn.execute(
-            "INSERT INTO meta(key, value) VALUES('last_synced_at', ?) "
+        conn.executemany(
+            "INSERT INTO meta(key, value) VALUES(?, ?) "
             "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-            (now_str,),
+            [
+                ("last_synced_at", now_str),
+                ("last_sync_fingerprint", fingerprint),
+            ],
         )
         total = int(conn.execute("SELECT COUNT(*) AS c FROM items").fetchone()["c"])
         open_parking_ids = [
@@ -121,6 +165,7 @@ def sync_obsidian() -> dict[str, Any]:
         "synced_at": now_str,
         "revision": revision,
         "open_parking_ids": open_parking_ids,
+        "skipped": False,
     }
 
 
@@ -224,8 +269,11 @@ def list_items(args: dict[str, Any]) -> dict[str, Any]:
         clauses.append("status = ?")
         params.append(status)
     if q:
-        like = f"%{q}%"
-        clauses.append("(title LIKE ? OR subtitle LIKE ? OR category LIKE ? OR summary LIKE ? OR code LIKE ?)")
+        like = f"%{_escape_like(q)}%"
+        clauses.append(
+            "(title LIKE ? ESCAPE '\\' OR subtitle LIKE ? ESCAPE '\\' "
+            "OR category LIKE ? ESCAPE '\\' OR summary LIKE ? ESCAPE '\\' OR code LIKE ? ESCAPE '\\')"
+        )
         params.extend([like, like, like, like, like])
 
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
@@ -242,6 +290,17 @@ def list_items(args: dict[str, Any]) -> dict[str, Any]:
         rows = conn.execute(f"SELECT * FROM items {where} ORDER BY {order_sql}", params).fetchall()
     items = [_row_to_dict(r) for r in rows]
     return {"items": items, "total": len(items)}
+
+
+def _refresh_vault_fingerprint(conn: sqlite3.Connection) -> None:
+    """本端主动写回 Obsidian 后同步刷新指纹，防止随后的增量轮询误判为外部变动。"""
+    fp = obsidian.vault_fingerprint()
+    if fp:
+        conn.execute(
+            "INSERT INTO meta(key, value) VALUES('last_sync_fingerprint', ?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            (fp,),
+        )
 
 
 def create_item(args: dict[str, Any]) -> dict[str, Any]:
@@ -263,41 +322,57 @@ def create_item(args: dict[str, Any]) -> dict[str, Any]:
     url = state.clean_url(args.get("url"))
     today = dt.date.today().isoformat()
 
+    pk_file = state.parking_file()
+    if kind == "parking" and pk_file and pk_file.exists():
+        # 持锁分配编号 + 写 SQLite + 原子写 Obsidian：若写回失败则自动回滚 SQLite 事务，消除并发撞号与双写不一致
+        with state.file_lock(pk_file):
+            with connect() as conn:
+                num = obsidian.next_parking_num(conn)
+                item = {
+                    "id": f"seed-pk-{num}",
+                    "code": f"PK-{num}",
+                    "kind": "parking",
+                    "title": title,
+                    "subtitle": "已归档" if status == "done" else "待推进支线",
+                    "status": status,
+                    "priority": priority,
+                    "category": category or "灵感停车位",
+                    "summary": summary,
+                    "url": url,
+                    "source_note": state.parking_rel_path(),
+                    "updated_at": today,
+                }
+                conn.execute(
+                    """
+                    INSERT INTO items (id, code, kind, title, subtitle, status, priority, category, summary, url, source_note, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        item["id"], item["code"], item["kind"], item["title"], item["subtitle"],
+                        item["status"], item["priority"], item["category"], item["summary"],
+                        item["url"], item["source_note"], item["updated_at"],
+                    ),
+                )
+                obsidian.upsert_parking_in_obsidian_unlocked(item, content_changed=True)
+                _refresh_vault_fingerprint(conn)
+        return item
+
     with connect() as conn:
-        pk_file = state.parking_file()
-        if kind == "parking" and pk_file and pk_file.exists():
-            num = obsidian.next_parking_num(conn)
-            item = {
-                "id": f"seed-pk-{num}",
-                "code": f"PK-{num}",
-                "kind": "parking",
-                "title": title,
-                "subtitle": "已归档" if status == "done" else "待推进支线",
-                "status": status,
-                "priority": priority,
-                "category": category or "灵感停车位",
-                "summary": summary,
-                "url": url,
-                "source_note": state.parking_rel_path(),
-                "updated_at": today,
-            }
-            obsidian.upsert_parking_in_obsidian(item, content_changed=True)
-        else:
-            seq = int(conn.execute("SELECT COUNT(*) AS c FROM items WHERE kind=?", (kind,)).fetchone()["c"]) + 1
-            item = {
-                "id": f"{kind}-{uuid.uuid4().hex[:8]}",
-                "code": f"{state.CODE_PREFIX[kind]}-{seq:02d}",
-                "kind": kind,
-                "title": title,
-                "subtitle": subtitle,
-                "status": status,
-                "priority": priority,
-                "category": category,
-                "summary": summary,
-                "url": url,
-                "source_note": None,
-                "updated_at": today,
-            }
+        seq = int(conn.execute("SELECT COUNT(*) AS c FROM items WHERE kind=?", (kind,)).fetchone()["c"]) + 1
+        item = {
+            "id": f"{kind}-{uuid.uuid4().hex[:8]}",
+            "code": f"{state.CODE_PREFIX[kind]}-{seq:02d}",
+            "kind": kind,
+            "title": title,
+            "subtitle": subtitle,
+            "status": status,
+            "priority": priority,
+            "category": category,
+            "summary": summary,
+            "url": url,
+            "source_note": None,
+            "updated_at": today,
+        }
         conn.execute(
             """
             INSERT INTO items (id, code, kind, title, subtitle, status, priority, category, summary, url, source_note, updated_at)
@@ -358,7 +433,9 @@ def patch_item(args: dict[str, Any]) -> dict[str, Any]:
             after["title"] != before["title"] or after["summary"] != before["summary"]
         )
         if content_changed or after["status"] != before["status"]:
-            obsidian.upsert_parking_in_obsidian(after, content_changed=content_changed)
+            if obsidian.upsert_parking_in_obsidian(after, content_changed=content_changed):
+                with connect() as conn:
+                    _refresh_vault_fingerprint(conn)
     return after
 
 
@@ -372,8 +449,9 @@ def delete_item(args: dict[str, Any]) -> dict[str, Any]:
         conn.execute("DELETE FROM items WHERE id=?", (item_id,))
     if item["kind"] == "parking" and item.get("source_note") == state.parking_rel_path():
         num = obsidian.extract_pk_num(item)
-        if num:
-            obsidian.delete_parking_from_obsidian([num])
+        if num and obsidian.delete_parking_from_obsidian([num]):
+            with connect() as conn:
+                _refresh_vault_fingerprint(conn)
     return {"deleted": True, "id": item_id}
 
 
@@ -395,9 +473,12 @@ def batch_items(args: dict[str, Any]) -> dict[str, Any]:
             after_rows: list[dict[str, Any]] = []
         else:
             st = "done" if action == "mark_done" else "open"
+            pk_sub = "已归档" if st == "done" else "待推进支线"
             cur = conn.execute(
-                f"UPDATE items SET status=?, updated_at=? WHERE id IN ({placeholders})",
-                [st, today, *ids],
+                f"UPDATE items SET status=?, updated_at=?, "
+                f"subtitle=CASE WHEN kind='parking' THEN ? ELSE subtitle END "
+                f"WHERE id IN ({placeholders})",
+                [st, today, pk_sub, *ids],
             )
             affected = cur.rowcount
             after_rows = [
@@ -406,6 +487,7 @@ def batch_items(args: dict[str, Any]) -> dict[str, Any]:
             ]
 
     pk_rel = state.parking_rel_path()
+    synced_obsidian = False
     if action == "delete":
         pk_nums = [
             n
@@ -415,9 +497,14 @@ def batch_items(args: dict[str, Any]) -> dict[str, Any]:
             if n
         ]
         if pk_nums:
-            obsidian.delete_parking_from_obsidian(pk_nums)
+            synced_obsidian = obsidian.delete_parking_from_obsidian(pk_nums)
     else:
-        for it in after_rows:
-            if it["kind"] == "parking" and it.get("source_note") == pk_rel:
-                obsidian.upsert_parking_in_obsidian(it, content_changed=False)
+        parking_rows = [
+            it for it in after_rows if it["kind"] == "parking" and it.get("source_note") == pk_rel
+        ]
+        if parking_rows:
+            synced_obsidian = obsidian.batch_upsert_parking_in_obsidian(parking_rows, content_changed=False)
+    if synced_obsidian:
+        with connect() as conn:
+            _refresh_vault_fingerprint(conn)
     return {"affected": affected}

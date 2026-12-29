@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, ExternalLink, HelpCircle, Paperclip, Plus, Search, X } from "lucide-react";
 import type { HealthResponse, ItemKind, VaultItem } from "../api/schema";
+import { useDialogLightDismiss } from "../state/useDialogLightDismiss";
 import { useSafeTimers } from "../state/useSafeTimers";
 
 interface KnowledgeDeckProps {
@@ -66,6 +67,11 @@ export function KnowledgeDeck({
   const [copied, setCopied] = useState(false);
   const { schedule } = useSafeTimers();
   const guideDialogRef = useRef<HTMLDialogElement | null>(null);
+  useDialogLightDismiss(guideDialogRef);
+
+  useEffect(() => {
+    setSelectedCat("全部");
+  }, [kind]);
 
   useEffect(() => {
     const dlg = guideDialogRef.current;
@@ -285,10 +291,8 @@ export function KnowledgeDeck({
         ref={guideDialogRef}
         className="pg-dialog"
         aria-label="知识库使用说明"
+        {...({ closedby: "any" } as Record<string, string>)}
         onClose={() => setGuideOpen(false)}
-        onClick={(e) => {
-          if (e.target === guideDialogRef.current) setGuideOpen(false);
-        }}
       >
         <div className="p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">

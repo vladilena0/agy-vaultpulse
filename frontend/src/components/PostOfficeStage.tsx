@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Archive,
   Check,
@@ -10,14 +10,14 @@ import {
 import type { VaultItem } from "../api/schema";
 import type { DispatchJob } from "../state/dispatchMachine";
 import { useCameraDolly } from "../state/useCameraDolly";
-import { useSafeTimers } from "../state/useSafeTimers";
+import { useStageActions } from "../state/useStageActions";
 import {
   ENVELOPE_SPRITES,
   EnvelopeSprite,
   POST_ASSETS,
   POST_CUBBIES,
 } from "./EnvelopeSprites";
-import { inferVehicleRole, shortPlateTitle, slotNumber } from "./PixelVehicles";
+import { inferVehicleRole, shortPlateTitle } from "./PixelVehicles";
 import { StageDockAndArchive } from "./StageDockAndArchive";
 
 interface PostOfficeStageProps {
@@ -83,19 +83,35 @@ export function PostOfficeStage({
   onRetry,
 }: PostOfficeStageProps) {
   const { isWide, canvasRef } = useCameraDolly();
-  const { schedule, wait } = useSafeTimers();
-  const [completingIds, setCompletingIds] = useState<Set<string>>(() => new Set());
-  const [exitingIds, setExitingIds] = useState<Set<string>>(() => new Set());
-  const [dispatchingId, setDispatchingId] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [hoveredBasketId, setHoveredBasketId] = useState<string | null>(null);
   const [spreadOpen, setSpreadOpen] = useState(false);
   const [archivedOpen, setArchivedOpen] = useState(false);
-  const [localSlotOpen, setLocalSlotOpen] = useState(false);
 
   const isNight = theme === "dark";
-  const parkedItems = items.filter((x) => x.status !== "done");
-  const archivedItems = items.filter((x) => x.status === "done");
+  const handleItemExited = useCallback((id: string) => {
+    setActiveId((cur) => (cur === id ? null : cur));
+    setHoveredBasketId((cur) => (cur === id ? null : cur));
+  }, []);
+
+  const {
+    completingIds,
+    exitingIds,
+    dispatchingId,
+    localGateOpen: localSlotOpen,
+    handleCompleteWithMotion,
+    handleDispatch,
+  } = useStageActions({
+    shouldOpenGateOnComplete: true,
+    shouldOpenGateOnDispatch: true,
+    onCompleteItem,
+    onDispatchItem,
+    onItemExited: handleItemExited,
+  });
+
+  // 退场动画进行中的信件留在格位，确保 420ms 盖戳飞出动画播完再移入归档
+  const parkedItems = items.filter((x) => x.status !== "done" || exitingIds.has(x.id));
+  const archivedItems = items.filter((x) => x.status === "done" && !exitingIds.has(x.id));
   const cubbyItems = parkedItems.slice(0, POST_CUBBIES.length);
   const basketItems = parkedItems.slice(POST_CUBBIES.length, POST_CUBBIES.length + 4);
   const stackItems = parkedItems.slice(POST_CUBBIES.length + 4);
@@ -114,50 +130,6 @@ export function PostOfficeStage({
   useEffect(() => {
     if (stackItems.length === 0 && spreadOpen) setSpreadOpen(false);
   }, [stackItems.length, spreadOpen]);
-
-  const handleCompleteWithMotion = async (item: VaultItem) => {
-    setLocalSlotOpen(true);
-    setCompletingIds((prev) => new Set(prev).add(item.id));
-    try {
-      await onCompleteItem(item);
-      setCompletingIds((prev) => {
-        const next = new Set(prev);
-        next.delete(item.id);
-        return next;
-      });
-      setExitingIds((prev) => new Set(prev).add(item.id));
-      await wait(420);
-    } catch {
-      setCompletingIds((prev) => {
-        const next = new Set(prev);
-        next.delete(item.id);
-        return next;
-      });
-      setLocalSlotOpen(false);
-      return;
-    } finally {
-      setExitingIds((prev) => {
-        const next = new Set(prev);
-        next.delete(item.id);
-        return next;
-      });
-      setActiveId((cur) => (cur === item.id ? null : cur));
-      setHoveredBasketId((cur) => (cur === item.id ? null : cur));
-      schedule(() => setLocalSlotOpen(false), 320);
-    }
-  };
-
-  const handleDispatch = async (item: VaultItem) => {
-    setLocalSlotOpen(true);
-    setDispatchingId(item.id);
-    try {
-      await onDispatchItem(item);
-      await wait(260);
-    } finally {
-      setDispatchingId(null);
-      schedule(() => setLocalSlotOpen(false), 300);
-    }
-  };
 
   if (error) {
     return (
@@ -266,6 +238,12 @@ export function PostOfficeStage({
                 data-active={isFocused}
                 onMouseEnter={() => setActiveId(item.id)}
                 onMouseLeave={() => setActiveId((cur) => (cur === item.id ? null : cur))}
+                onFocus={() => setActiveId(item.id)}
+                onBlur={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                    setActiveId((cur) => (cur === item.id ? null : cur));
+                  }
+                }}
                 style={{
                   left: `${cubby.left}%`,
                   top: `${cubby.top}%`,
@@ -383,6 +361,12 @@ export function PostOfficeStage({
                     data-hovered={isHovered}
                     onMouseEnter={() => setHoveredBasketId(item.id)}
                     onMouseLeave={() => setHoveredBasketId((c) => (c === item.id ? null : c))}
+                    onFocus={() => setHoveredBasketId(item.id)}
+                    onBlur={(e) => {
+                      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                        setHoveredBasketId((c) => (c === item.id ? null : c));
+                      }
+                    }}
                     style={{
                       left: `${slot.left}%`,
                       bottom: `${30 + slot.lift}%`,

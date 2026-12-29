@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import re
 import sqlite3
 from typing import Any
@@ -97,64 +98,97 @@ def next_parking_num(conn: sqlite3.Connection) -> str:
     return f"{max(nums) + 1:02d}"
 
 
-def upsert_parking_in_obsidian(item: dict[str, Any], content_changed: bool) -> bool:
-    """将单条停车位变更原子写回 Obsidian 停车位 Markdown；仅状态变更时完整保留原行反引号与措辞。"""
+def _apply_parking_upsert_lines(
+    lines: list[str],
+    item: dict[str, Any],
+    content_changed: bool,
+) -> list[str]:
+    num = extract_pk_num(item)
+    if not num:
+        return lines
+    done = item.get("status") == "done"
+    active_header = PARKING_ACTIVE_HEADER
+    for ln in lines:
+        s = ln.strip()
+        if s.startswith("## ") and s != PARKING_DONE_HEADER and not s.lower().startswith("## archived"):
+            active_header = s
+            break
+    target_header = PARKING_DONE_HEADER if done else active_header
+
+    existing_idx = None
+    existing_body = None
+    existing_section = None
+    cur_section = None
+    for i, line in enumerate(lines):
+        if line.startswith("## "):
+            cur_section = line.strip()
+        m = PARKING_LINE_RE.match(line)
+        if m and m.group(4).zfill(2) == num:
+            existing_idx = i
+            existing_body = m.group(5)
+            existing_section = cur_section
+            break
+
+    preserve_body = existing_body if (existing_body is not None and not content_changed) else None
+    new_line = _format_parking_line(
+        num,
+        done,
+        str(item.get("title") or ""),
+        str(item.get("summary") or ""),
+        preserve_body=preserve_body,
+    )
+
+    out = list(lines)
+    if existing_idx is not None:
+        if existing_section == target_header:
+            out[existing_idx] = new_line
+        else:
+            out.pop(existing_idx)
+            out = _insert_under_section(out, target_header, new_line)
+    else:
+        out = _insert_under_section(out, target_header, new_line)
+    return out
+
+
+def upsert_parking_in_obsidian_unlocked(item: dict[str, Any], content_changed: bool) -> bool:
+    """要求调用方已持有 `state.file_lock(pk_file)`；用于新建条目时与编号分配共享临界区。"""
     pk_file = state.parking_file()
     if not pk_file or not pk_file.exists():
         return False
-    num = extract_pk_num(item)
-    if not num:
+    if not extract_pk_num(item):
         return False
+    raw = pk_file.read_text(encoding="utf-8")
+    had_trailing_nl = raw.endswith("\n")
+    lines = _apply_parking_upsert_lines(raw.splitlines(), item, content_changed)
+    lines = _update_frontmatter_date(lines, dt.date.today().isoformat())
+    rendered = "\n".join(lines) + ("\n" if had_trailing_nl else "")
+    state.atomic_write_text(pk_file, rendered)
+    return True
 
+
+def batch_upsert_parking_in_obsidian(items: list[dict[str, Any]], content_changed: bool = False) -> bool:
+    """将多条停车位变更合并为单次加锁、单次解析与单次原子 fsync 写回 Obsidian。"""
+    pk_file = state.parking_file()
+    if not items or not pk_file or not pk_file.exists():
+        return False
+    valid = [it for it in items if extract_pk_num(it)]
+    if not valid:
+        return False
     with state.file_lock(pk_file):
         raw = pk_file.read_text(encoding="utf-8")
         had_trailing_nl = raw.endswith("\n")
         lines = raw.splitlines()
-        done = item.get("status") == "done"
-        active_header = PARKING_ACTIVE_HEADER
-        for ln in lines:
-            s = ln.strip()
-            if s.startswith("## ") and s != PARKING_DONE_HEADER and not s.lower().startswith("## archived"):
-                active_header = s
-                break
-        target_header = PARKING_DONE_HEADER if done else active_header
-
-        existing_idx = None
-        existing_body = None
-        existing_section = None
-        cur_section = None
-        for i, line in enumerate(lines):
-            if line.startswith("## "):
-                cur_section = line.strip()
-            m = PARKING_LINE_RE.match(line)
-            if m and m.group(4).zfill(2) == num:
-                existing_idx = i
-                existing_body = m.group(5)
-                existing_section = cur_section
-                break
-
-        preserve_body = existing_body if (existing_body is not None and not content_changed) else None
-        new_line = _format_parking_line(
-            num,
-            done,
-            str(item.get("title") or ""),
-            str(item.get("summary") or ""),
-            preserve_body=preserve_body,
-        )
-
-        if existing_idx is not None:
-            if existing_section == target_header:
-                lines[existing_idx] = new_line
-            else:
-                lines.pop(existing_idx)
-                lines = _insert_under_section(lines, target_header, new_line)
-        else:
-            lines = _insert_under_section(lines, target_header, new_line)
-
+        for it in valid:
+            lines = _apply_parking_upsert_lines(lines, it, content_changed)
         lines = _update_frontmatter_date(lines, dt.date.today().isoformat())
         rendered = "\n".join(lines) + ("\n" if had_trailing_nl else "")
         state.atomic_write_text(pk_file, rendered)
         return True
+
+
+def upsert_parking_in_obsidian(item: dict[str, Any], content_changed: bool) -> bool:
+    """将单条停车位变更原子写回 Obsidian 停车位 Markdown；仅状态变更时完整保留原行反引号与措辞。"""
+    return batch_upsert_parking_in_obsidian([item], content_changed=content_changed)
 
 
 def delete_parking_from_obsidian(nums: list[str]) -> bool:
@@ -363,3 +397,25 @@ def parking_revision() -> str:
         return ""
     st = p.stat()
     return f"{st.st_mtime_ns}:{st.st_size}"
+
+
+def vault_fingerprint() -> str:
+    """仅通过 stat() 计算受管 Obsidian 路径的元数据指纹（零文件内容读盘），供增量同步快速短路。"""
+    vd = state.vault_dir()
+    if vd is None or not vd.exists():
+        return ""
+    paths = state.vault_paths()
+    h = hashlib.sha256()
+    pk_file = vd / paths["parking"]
+    if pk_file.exists():
+        st = pk_file.stat()
+        h.update(f"pk:{paths['parking']}:{st.st_mtime_ns}:{st.st_size}\n".encode("utf-8"))
+    for key in ("blacklist", "pitfalls", "resources"):
+        rel = paths[key]
+        d = vd / rel
+        if not d.exists():
+            continue
+        for p in sorted(d.glob("*.md"), key=lambda x: x.name.lower()):
+            st = p.stat()
+            h.update(f"{key}:{rel}/{p.name}:{st.st_mtime_ns}:{st.st_size}\n".encode("utf-8"))
+    return h.hexdigest()[:24]

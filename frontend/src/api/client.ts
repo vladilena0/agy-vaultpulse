@@ -1,4 +1,3 @@
-import type { ZodType } from "zod";
 import { callMcpTool, isMcpAppMode } from "./mcpBridge";
 import {
   BatchResponseSchema,
@@ -16,6 +15,7 @@ import {
   type ItemCreateInput,
   type ItemPatchInput,
   type OverviewResponse,
+  type SchemaValidator,
   type SimulateMode,
   type VaultItem,
   type WorkbenchState,
@@ -32,7 +32,7 @@ export class ApiError extends Error {
 
 async function requestJson<T>(
   url: string,
-  schema: ZodType<T>,
+  schema: SchemaValidator<T>,
   init?: RequestInit,
 ): Promise<T> {
   let resp: Response;
@@ -69,7 +69,7 @@ async function requestJson<T>(
 async function callMcpWrapped<T>(
   tool: string,
   args: Record<string, unknown> | undefined,
-  schema: ZodType<T> | null,
+  schema: SchemaValidator<T> | null,
   signal?: AbortSignal,
 ): Promise<T> {
   try {
@@ -136,7 +136,7 @@ export const vaultApi = {
   createItem(input: ItemCreateInput): Promise<VaultItem> {
     const validated = ItemCreateSchema.parse(input);
     if (isMcpAppMode()) {
-      return callMcpWrapped("vp_create_item", validated, VaultItemSchema);
+      return callMcpWrapped("vp_create_item", { ...validated }, VaultItemSchema);
     }
     return requestJson("/api/items", VaultItemSchema, {
       method: "POST",
@@ -176,11 +176,11 @@ export const vaultApi = {
     });
   },
 
-  syncObsidian() {
+  syncObsidian(force = false) {
     if (isMcpAppMode()) {
-      return callMcpWrapped("vp_sync_obsidian", {}, SeedSyncResponseSchema);
+      return callMcpWrapped("vp_sync_obsidian", force ? { force: true } : {}, SeedSyncResponseSchema);
     }
-    return requestJson("/api/seed/obsidian", SeedSyncResponseSchema, {
+    return requestJson(force ? "/api/seed/obsidian?force=1" : "/api/seed/obsidian", SeedSyncResponseSchema, {
       method: "POST",
     });
   },

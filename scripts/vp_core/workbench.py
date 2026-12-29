@@ -97,12 +97,16 @@ def _discover_extra_units(
         known_mcps.add(mid)
 
 
-def _resolve_workbench_config() -> dict[str, Any]:
+def _resolve_workbench_config(
+    cfg: dict[str, Any] | None = None,
+    mcp_cfg: dict[str, Any] | None = None,
+    vault_cfg: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """优先加载 ${DATA_DIR}/settings.json 的个人工坊配置；未配置时自动发现本机已安装的插件、技能与 MCP。"""
     wb = state.load_user_settings().get("workbench")
-    cfg = state.read_json_safe(state.CONFIG_DIR / "config.json")
-    mcp_cfg = state.read_json_safe(state.CONFIG_DIR / "mcp_config.json")
-    vault_cfg = state.read_json_safe(state.mcp_vault_path())
+    cfg = cfg if cfg is not None else state.read_json_safe(state.CONFIG_DIR / "config.json")
+    mcp_cfg = mcp_cfg if mcp_cfg is not None else state.read_json_safe(state.CONFIG_DIR / "mcp_config.json")
+    vault_cfg = vault_cfg if vault_cfg is not None else state.read_json_safe(state.mcp_vault_path())
 
     if isinstance(wb, dict) and wb.get("modes"):
         protected = set(str(x) for x in (wb.get("protected_plugins") or DEFAULT_PROTECTED_PLUGINS)) | {"vaultpulse"}
@@ -241,13 +245,24 @@ def _mcp_enabled(mcp_cfg: dict[str, Any], mcp_id: str) -> bool:
     return not bool(entry.get("disabled", False))
 
 
+def _read_frontmatter_head(path: Path, max_bytes: int = 4096) -> dict[str, str]:
+    """仅读取 SKILL.md 头部字节提取 frontmatter，避免将大型技能正文整篇读入内存。"""
+    try:
+        with path.open("rb") as fh:
+            raw = fh.read(max_bytes).decode("utf-8", errors="ignore")
+    except OSError:
+        return {}
+    fm, _ = state.parse_frontmatter(raw)
+    return fm
+
+
 def _scan_skills_in_dir(skills_root: Path, domain: str, kit_id: str) -> list[dict[str, Any]]:
     if not skills_root.exists():
         return []
     out: list[dict[str, Any]] = []
     root_sm = skills_root / "SKILL.md"
     if root_sm.exists():
-        fm, _ = state.parse_frontmatter(root_sm.read_text(encoding="utf-8", errors="ignore"))
+        fm = _read_frontmatter_head(root_sm)
         sid = fm.get("name") or skills_root.parent.name
         summary = (fm.get("description") or sid)[:72]
         out.append({
@@ -265,7 +280,7 @@ def _scan_skills_in_dir(skills_root: Path, domain: str, kit_id: str) -> list[dic
         if not sm.exists():
             continue
         sid = d.name
-        fm, _ = state.parse_frontmatter(sm.read_text(encoding="utf-8", errors="ignore"))
+        fm = _read_frontmatter_head(sm)
         summary = (fm.get("description") or sid)[:72]
         out.append({
             "id": sid,
@@ -281,7 +296,7 @@ def _scan_skills_in_dir(skills_root: Path, domain: str, kit_id: str) -> list[dic
 def get_workbench_state() -> dict[str, Any]:
     cfg = state.read_json_safe(state.CONFIG_DIR / "config.json")
     mcp_cfg = state.read_json_safe(state.CONFIG_DIR / "mcp_config.json")
-    wb_cfg = _resolve_workbench_config()
+    wb_cfg = _resolve_workbench_config(cfg=cfg, mcp_cfg=mcp_cfg)
     kit_specs = wb_cfg["kits"]
     unit_specs = wb_cfg["units"]
     modes = wb_cfg["modes"]

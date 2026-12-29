@@ -279,13 +279,12 @@
     align-items: flex-start;
   }
 
-  /* 推拉画布本体：常态零 CSS transform，把 transform 完全交给 WAAPI FLIP 避免坐标系冲突 */
+  /* 推拉画布本体：常态零 CSS transform，把 transform 完全交给 WAAPI FLIP 避免坐标系冲突，避免常驻 will-change 占显存 */
   .vp-camera-dolly {
     position: relative;
     flex: 0 0 auto;
     aspect-ratio: 16 / 9;
     overflow: hidden;
-    will-change: transform;
   }
 
   .vp-camera-dolly[data-wide="true"] {

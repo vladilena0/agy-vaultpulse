@@ -20,7 +20,8 @@ export interface VaultFilterState {
 }
 
 /** 服务端状态与 UI 彻底解耦：所有加载、错误重试、乐观更新与并发中断均收口在此 Hook */
-export function useVaultPulse(filters: VaultFilterState) {
+export function useVaultPulse(filters: VaultFilterState, options?: { paused?: boolean }) {
+  const paused = Boolean(options?.paused);
   const [items, setItems] = useState<VaultItem[]>([]);
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
   const [health, setHealth] = useState<HealthResponse | null>(null);
@@ -32,18 +33,35 @@ export function useVaultPulse(filters: VaultFilterState) {
   const [reloadTick, setReloadTick] = useState<number>(0);
 
   const abortRef = useRef<AbortController | null>(null);
+  const healthLoadedRef = useRef<boolean>(false);
+  const itemsRef = useRef<VaultItem[]>(items);
+  itemsRef.current = items;
 
-  const refreshMeta = useCallback(async (signal?: AbortSignal) => {
-    const [ov, hl] = await Promise.all([vaultApi.overview(signal), vaultApi.health(signal)]);
-    setOverview(ov);
-    setHealth(hl);
+  const refreshOverview = useCallback(async (signal?: AbortSignal) => {
+    const ov = await vaultApi.overview(signal);
+    if (!signal?.aborted) setOverview(ov);
   }, []);
 
+  const refreshMeta = useCallback(async (signal?: AbortSignal, includeHealth = false) => {
+    if (includeHealth || !healthLoadedRef.current) {
+      const [ov, hl] = await Promise.all([vaultApi.overview(signal), vaultApi.health(signal)]);
+      if (!signal?.aborted) {
+        healthLoadedRef.current = true;
+        setOverview(ov);
+        setHealth(hl);
+      }
+      return;
+    }
+    await refreshOverview(signal);
+  }, [refreshOverview]);
+
   const refetch = useCallback(() => {
+    healthLoadedRef.current = false;
     setReloadTick((n) => n + 1);
   }, []);
 
   useEffect(() => {
+    if (paused) return;
     abortRef.current?.abort();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -55,7 +73,7 @@ export function useVaultPulse(filters: VaultFilterState) {
       try {
         const [listRes] = await Promise.all([
           vaultApi.listItems(filters, ctrl.signal),
-          refreshMeta(ctrl.signal).catch(() => {
+          refreshMeta(ctrl.signal, !healthLoadedRef.current).catch(() => {
             // 元信息失败不阻断列表展示，主列表异常由下方统一捕获
           }),
         ]);
@@ -80,7 +98,16 @@ export function useVaultPulse(filters: VaultFilterState) {
       window.clearTimeout(timer);
       ctrl.abort();
     };
-  }, [filters.kind, filters.status, filters.q, filters.sort, filters.simulate, reloadTick, refreshMeta]);
+  }, [
+    paused,
+    filters.kind,
+    filters.status,
+    filters.q,
+    filters.sort,
+    filters.simulate,
+    reloadTick,
+    refreshMeta,
+  ]);
 
   const setRowBusy = (id: string, busy: boolean) => {
     setMutatingIds((prev) => {
@@ -95,34 +122,33 @@ export function useVaultPulse(filters: VaultFilterState) {
     async (item: VaultItem): Promise<VaultItem> => {
       const nextStatus: ItemStatus =
         item.status === "done" ? (item.kind === "resource" ? "active" : "open") : "done";
-      const prevItems = items;
 
-      // 乐观更新 + 失败自动回滚
+      // 乐观更新 + 失败时仅精准回滚当前条目，避免并发操作互相覆盖
       setRowBusy(item.id, true);
       setItems((cur) => cur.map((x) => (x.id === item.id ? { ...x, status: nextStatus } : x)));
       try {
         const updated = await vaultApi.patchItem(item.id, { status: nextStatus });
         setItems((cur) => cur.map((x) => (x.id === item.id ? updated : x)));
-        await refreshMeta();
+        await refreshOverview();
         return updated;
       } catch (err) {
-        setItems(prevItems);
+        setItems((cur) => cur.map((x) => (x.id === item.id ? item : x)));
         throw err;
       } finally {
         setRowBusy(item.id, false);
       }
     },
-    [items, refreshMeta],
+    [refreshOverview],
   );
 
   const createItem = useCallback(
     async (input: ItemCreateInput): Promise<VaultItem> => {
       const created = await vaultApi.createItem(input);
-      await refreshMeta();
+      await refreshOverview();
       setReloadTick((n) => n + 1);
       return created;
     },
-    [refreshMeta],
+    [refreshOverview],
   );
 
   const updateItem = useCallback(
@@ -131,13 +157,13 @@ export function useVaultPulse(filters: VaultFilterState) {
       try {
         const updated = await vaultApi.patchItem(id, patch);
         setItems((cur) => cur.map((x) => (x.id === id ? updated : x)));
-        await refreshMeta();
+        await refreshOverview();
         return updated;
       } finally {
         setRowBusy(id, false);
       }
     },
-    [refreshMeta],
+    [refreshOverview],
   );
 
   const removeItem = useCallback(
@@ -146,12 +172,12 @@ export function useVaultPulse(filters: VaultFilterState) {
       try {
         await vaultApi.deleteItem(id);
         setItems((cur) => cur.filter((x) => x.id !== id));
-        await refreshMeta();
+        await refreshOverview();
       } finally {
         setRowBusy(id, false);
       }
     },
-    [refreshMeta],
+    [refreshOverview],
   );
 
   const runBatch = useCallback(
@@ -159,21 +185,21 @@ export function useVaultPulse(filters: VaultFilterState) {
       setBatchBusy(true);
       try {
         const res = await vaultApi.batch(ids, action);
-        await refreshMeta();
+        await refreshOverview();
         setReloadTick((n) => n + 1);
         return res.affected;
       } finally {
         setBatchBusy(false);
       }
     },
-    [refreshMeta],
+    [refreshOverview],
   );
 
   const syncFromObsidian = useCallback(async () => {
     setSyncing(true);
     try {
-      const res = await vaultApi.syncObsidian();
-      await refreshMeta();
+      const res = await vaultApi.syncObsidian(true);
+      await refreshMeta(undefined, true);
       setReloadTick((n) => n + 1);
       return res;
     } finally {
@@ -181,9 +207,12 @@ export function useVaultPulse(filters: VaultFilterState) {
     }
   }, [refreshMeta]);
 
-  /** 无闪烁静默同步与拉取：供后台支线派单轮询使用，不触发骨架屏或禁用手动同步按钮 */
+  /** 无闪烁静默同步与拉取：供后台支线派单轮询使用；指纹未变时跳过无意义重拉与重渲染 */
   const silentSyncAndFetch = useCallback(async () => {
-    const sync = await vaultApi.syncObsidian();
+    const sync = await vaultApi.syncObsidian(false);
+    if (sync.skipped) {
+      return { sync, items: itemsRef.current };
+    }
     const listRes = await vaultApi.listItems({
       kind: filters.kind,
       status: filters.status,
@@ -192,9 +221,9 @@ export function useVaultPulse(filters: VaultFilterState) {
       simulate: "none",
     });
     setItems(listRes.items);
-    void refreshMeta().catch(() => {});
+    void refreshOverview().catch(() => {});
     return { sync, items: listRes.items };
-  }, [filters.kind, filters.status, filters.q, filters.sort, refreshMeta]);
+  }, [filters.kind, filters.status, filters.q, filters.sort, refreshOverview]);
 
   return {
     items,

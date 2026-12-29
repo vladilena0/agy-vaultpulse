@@ -391,6 +391,66 @@ class VaultPulseServerE2ETest(unittest.TestCase):
         self.assertNotIn(f"**#{num_a}**", after_md)
         self.assertNotIn(f"**#{num_b}**", after_md)
 
+    def test_obsidian_sync_fingerprint_short_circuit_and_force(self) -> None:
+        pk_md = self.vault_dir / "00-Dashboard/Parking-Lot.md"
+        # 冷启动 open_vaultpulse 已同步并写入指纹
+        self._call(self.proc, self.rid, "open_vaultpulse")
+
+        # 文件未变动：默认 sync 应走指纹短路
+        s1 = self._call(self.proc, self.rid, "vp_sync_obsidian")["structuredContent"]
+        self.assertTrue(s1["skipped"])
+        self.assertEqual(s1["imported"], 0)
+
+        # 手动强刷 force=True 必须执行全量解析
+        s2 = self._call(self.proc, self.rid, "vp_sync_obsidian", {"force": True})["structuredContent"]
+        self.assertFalse(s2["skipped"])
+        self.assertGreater(s2["imported"], 0)
+
+        # 外部修改 Markdown 文件后，无需 force 自动感知并增量解析
+        orig = pk_md.read_text(encoding="utf-8")
+        pk_md.write_text(orig + "\n- [ ] **#99** 外部新增待办条目\n", encoding="utf-8")
+        s3 = self._call(self.proc, self.rid, "vp_sync_obsidian")["structuredContent"]
+        self.assertFalse(s3["skipped"])
+        self.assertIn("seed-pk-99", s3["open_parking_ids"])
+
+    def test_batch_status_updates_parking_subtitle_and_syncs_obsidian(self) -> None:
+        pk_md = self.vault_dir / "00-Dashboard/Parking-Lot.md"
+        a = self._call(self.proc, self.rid, "vp_create_item", {"kind": "parking", "title": "Batch status A"})["structuredContent"]
+        b = self._call(self.proc, self.rid, "vp_create_item", {"kind": "parking", "title": "Batch status B"})["structuredContent"]
+        num_a, num_b = a["code"].split("-")[1], b["code"].split("-")[1]
+
+        res = self._call(self.proc, self.rid, "vp_batch", {"ids": [a["id"], b["id"]], "action": "mark_done"})["structuredContent"]
+        self.assertEqual(res["affected"], 2)
+        items = self._call(self.proc, self.rid, "vp_list_items", {"kind": "parking", "status": "done"})["structuredContent"]["items"]
+        by_id = {it["id"]: it for it in items}
+        self.assertEqual(by_id[a["id"]]["subtitle"], "已归档")
+        self.assertEqual(by_id[b["id"]]["subtitle"], "已归档")
+        md_done = pk_md.read_text(encoding="utf-8")
+        self.assertIn(f"- [x] **#{num_a}**", md_done)
+        self.assertIn(f"- [x] **#{num_b}**", md_done)
+
+        self._call(self.proc, self.rid, "vp_batch", {"ids": [a["id"]], "action": "mark_open"})
+        reopened = self._call(self.proc, self.rid, "vp_list_items", {"kind": "parking", "status": "open"})["structuredContent"]["items"]
+        a_open = next(it for it in reopened if it["id"] == a["id"])
+        self.assertEqual(a_open["subtitle"], "待推进支线")
+        self.assertIn(f"- [ ] **#{num_a}**", pk_md.read_text(encoding="utf-8"))
+
+    def test_list_items_escapes_sql_like_wildcards(self) -> None:
+        self._call(self.proc, self.rid, "vp_create_item", {
+            "kind": "resource",
+            "title": "100% Pure CSS_Grid",
+            "category": "UI",
+        })
+        self._call(self.proc, self.rid, "vp_create_item", {
+            "kind": "resource",
+            "title": "Plain Flexbox Guide",
+            "category": "UI",
+        })
+        by_pct = self._call(self.proc, self.rid, "vp_list_items", {"kind": "resource", "q": "%"})["structuredContent"]["items"]
+        self.assertEqual([it["title"] for it in by_pct], ["100% Pure CSS_Grid"])
+        by_under = self._call(self.proc, self.rid, "vp_list_items", {"kind": "resource", "q": "_Grid"})["structuredContent"]["items"]
+        self.assertEqual([it["title"] for it in by_under], ["100% Pure CSS_Grid"])
+
 
 if __name__ == "__main__":
     unittest.main()

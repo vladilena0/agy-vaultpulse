@@ -8,6 +8,7 @@ import {
 } from "../api/schema";
 import { EnvelopeSprite, POST_ROLE_META, type SceneTheme } from "./EnvelopeSprites";
 import { GhibliVehicleSprite, VEHICLE_META, type VehicleRole } from "./PixelVehicles";
+import { useDialogLightDismiss } from "../state/useDialogLightDismiss";
 
 interface ParkVehicleDialogProps {
   open: boolean;
@@ -29,6 +30,7 @@ export function ParkVehicleDialog({
   const isPost = sceneTheme === "postoffice";
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const titleRef = useRef<HTMLInputElement | null>(null);
+  useDialogLightDismiss(dialogRef);
 
   const [kind, setKind] = useState<ItemKind>(defaultKind);
   const [role, setRole] = useState<VehicleRole>("frontend");

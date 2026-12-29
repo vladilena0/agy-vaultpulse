@@ -121,7 +121,12 @@ TOOLS = [
         required=("ids", "action"),
         meta=APP_ONLY,
     ),
-    tool_def("vp_sync_obsidian", "从本机 Obsidian Vault 刷新知识索引条目", meta=APP_ONLY),
+    tool_def(
+        "vp_sync_obsidian",
+        "从本机 Obsidian Vault 刷新知识索引条目（默认走文件指纹增量短路，传 force=true 强制全量解析）",
+        props={"force": {"type": "boolean"}},
+        meta=APP_ONLY,
+    ),
     tool_def("vp_workbench_state", "读取当前工程模式、分类型 Skill 套件与插件/MCP 实时开关状态", meta=APP_ONLY),
     tool_def(
         "vp_apply_mode",
@@ -184,7 +189,7 @@ def invoke(name: str, args: dict[str, Any]) -> dict[str, Any]:
     if name == "vp_batch":
         return store.batch_items(args)
     if name == "vp_sync_obsidian":
-        return store.sync_obsidian()
+        return store.sync_obsidian(force=bool(args.get("force", False)))
     if name == "vp_workbench_state":
         return workbench.get_workbench_state()
     if name == "vp_apply_mode":
@@ -198,6 +203,27 @@ def invoke(name: str, args: dict[str, Any]) -> dict[str, Any]:
     if name == "vp_set_prefs":
         return store.set_ui_prefs(args)
     raise ValueError(f"未知工具: {name}")
+
+
+_HTML_CACHE: tuple[str, int, int, str] | None = None
+
+
+def _read_app_html() -> str:
+    """按 (路径, mtime_ns, size) 进程内缓存单文件 HTML，热更立即失效，重复开窗零磁盘读取。"""
+    global _HTML_CACHE
+    html_path = Path(os.environ.get("VAULTPULSE_APP_HTML", str(ROOT / "scripts/app.html")))
+    resolved = str(html_path.resolve())
+    st = html_path.stat()
+    if (
+        _HTML_CACHE is not None
+        and _HTML_CACHE[0] == resolved
+        and _HTML_CACHE[1] == st.st_mtime_ns
+        and _HTML_CACHE[2] == st.st_size
+    ):
+        return _HTML_CACHE[3]
+    html = html_path.read_text(encoding="utf-8")
+    _HTML_CACHE = (resolved, st.st_mtime_ns, st.st_size, html)
+    return html
 
 
 def dispatch(req: dict[str, Any]) -> dict[str, Any]:
@@ -221,8 +247,7 @@ def dispatch(req: dict[str, Any]) -> dict[str, Any]:
     if method == "resources/templates/list":
         return {"resourceTemplates": []}
     if method == "resources/read" and params.get("uri") == APP_URI:
-        html_path = Path(os.environ.get("VAULTPULSE_APP_HTML", str(ROOT / "scripts/app.html")))
-        html = html_path.read_text(encoding="utf-8")
+        html = _read_app_html()
         return {
             "contents": [
                 {

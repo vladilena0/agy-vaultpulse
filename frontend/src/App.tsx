@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import {
   Bug,
@@ -129,13 +129,16 @@ export function App() {
   const isPost = sceneTheme === "postoffice";
   const activeKind: ItemKind = mainView === "parking" ? "parking" : knowledgeKind;
 
-  const filters: VaultFilterState = {
-    kind: activeKind,
-    status: "all",
-    q: mainView === "parking" ? "" : searchQuery,
-    sort: "priority_asc",
-    simulate: "none",
-  };
+  const filters = useMemo<VaultFilterState>(
+    () => ({
+      kind: activeKind,
+      status: "all",
+      q: mainView === "parking" ? "" : searchQuery,
+      sort: "priority_asc",
+      simulate: "none",
+    }),
+    [activeKind, mainView, searchQuery],
+  );
 
   const {
     items,
@@ -152,7 +155,7 @@ export function App() {
     removeItem,
     syncFromObsidian,
     silentSyncAndFetch,
-  } = useVaultPulse(filters);
+  } = useVaultPulse(filters, { paused: mainView === "workbench" });
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -199,21 +202,32 @@ export function App() {
         if (snap.toolInit.initialQuery) {
           setSearchQuery(snap.toolInit.initialQuery);
         }
+        if (!prefsHydratedRef.current) {
+          if (!sceneTouchedRef.current && snap.toolInit.sceneTheme) {
+            setSceneTheme(snap.toolInit.sceneTheme);
+            prefsHydratedRef.current = true;
+          }
+          if (
+            !themeTouchedRef.current &&
+            (snap.toolInit.colorTheme === "light" || snap.toolInit.colorTheme === "dark")
+          ) {
+            themeTouchedRef.current = true;
+            setTheme(snap.toolInit.colorTheme);
+          }
+        }
       }
     });
   }, [mcpAppMode]);
 
   const clearPollTimer = useCallback(() => {
-    if (pollTimerRef.current !== null) {
-      window.clearTimeout(pollTimerRef.current);
-      pollTimerRef.current = null;
-    }
-  }, []);
+    clearTimer(pollTimerRef.current);
+    pollTimerRef.current = null;
+  }, [clearTimer]);
 
   const clearStageTimers = useCallback(() => {
-    for (const id of stageTimersRef.current) window.clearTimeout(id);
+    for (const id of stageTimersRef.current) clearTimer(id);
     stageTimersRef.current = [];
-  }, []);
+  }, [clearTimer]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -303,16 +317,16 @@ export function App() {
       dispatch({ type: "ARRIVED", itemId, code });
       setGateOpen(true);
 
-      const tLead = window.setTimeout(() => {
+      const tLead = schedule(() => {
         setRecentlyParkedIds((prev) => new Set(prev).add(itemId));
       }, TIMING_GATE_LEAD_MS);
 
-      const tParked = window.setTimeout(() => {
+      const tParked = schedule(() => {
         dispatch({ type: "MARK_PARKED" });
         showToast(isPost ? `已盖戳入格 ${code}` : `已入库 ${code}`);
       }, TIMING_PARKED_MS);
 
-      const tClose = window.setTimeout(() => {
+      const tClose = schedule(() => {
         setGateOpen(false);
         setRecentlyParkedIds((prev) => {
           const next = new Set(prev);
@@ -321,13 +335,13 @@ export function App() {
         });
       }, TIMING_GATE_CLOSE_MS);
 
-      const tReset = window.setTimeout(() => {
+      const tReset = schedule(() => {
         dispatch({ type: "RESET" });
       }, TIMING_RESET_IDLE_MS);
 
       stageTimersRef.current = [tLead, tParked, tClose, tReset];
     },
-    [clearPollTimer, clearStageTimers, isPost, showToast],
+    [clearPollTimer, clearStageTimers, isPost, schedule, showToast],
   );
 
   const pollOnce = useCallback(
@@ -357,15 +371,16 @@ export function App() {
       clearPollTimer();
       const delay = nextPollDelay(pollAttemptRef.current);
       pollAttemptRef.current += 1;
-      pollTimerRef.current = window.setTimeout(async () => {
-        const done = await pollOnce(baselineIds, startedAt);
-        const cur = jobRef.current;
-        if (!done && cur && cur.phase === "processing") {
-          scheduleNextPoll(baselineIds, startedAt);
-        }
+      pollTimerRef.current = schedule(() => {
+        void pollOnce(baselineIds, startedAt).then((done) => {
+          const cur = jobRef.current;
+          if (!done && cur && cur.phase === "processing") {
+            scheduleNextPoll(baselineIds, startedAt);
+          }
+        });
       }, delay);
     },
-    [clearPollTimer, pollOnce],
+    [clearPollTimer, pollOnce, schedule],
   );
 
   const knowledgeTotal = overview

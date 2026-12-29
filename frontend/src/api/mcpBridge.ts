@@ -6,8 +6,7 @@ import {
   type McpUiHostContext,
   type McpUiMessageRequest,
 } from "@modelcontextprotocol/ext-apps/app-with-deps";
-import type { ZodType } from "zod";
-import { KIND_META, STATUS_META, type ItemKind, type VaultItem } from "./schema";
+import { KIND_META, STATUS_META, type ItemKind, type SchemaValidator, type VaultItem } from "./schema";
 
 export interface McpCapabilitiesState {
   connected: boolean;
@@ -20,6 +19,8 @@ export interface McpToolInitState {
   initialKind?: "all" | ItemKind;
   initialQuery?: string;
   vaultDir?: string;
+  sceneTheme?: "garage" | "postoffice";
+  colorTheme?: "" | "light" | "dark";
   revision: number;
 }
 
@@ -106,6 +107,16 @@ function consumeToolPayload(raw: unknown): void {
 
   if (typeof rec.vaultDir === "string" && rec.vaultDir.trim()) {
     state.toolInit.vaultDir = rec.vaultDir.trim();
+    changed = true;
+  }
+
+  if (rec.scene_theme === "garage" || rec.scene_theme === "postoffice") {
+    state.toolInit.sceneTheme = rec.scene_theme;
+    changed = true;
+  }
+
+  if (rec.color_theme === "" || rec.color_theme === "light" || rec.color_theme === "dark") {
+    state.toolInit.colorTheme = rec.color_theme;
     changed = true;
   }
 
@@ -202,7 +213,7 @@ function extractTextFromContent(content: unknown): string {
 export async function callMcpTool<T>(
   name: string,
   args: Record<string, unknown> | undefined,
-  schema: ZodType<T> | null,
+  schema: SchemaValidator<T> | null,
   signal?: AbortSignal,
 ): Promise<T> {
   const app = await ensureMcpConnected();

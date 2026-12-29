@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { vaultApi } from "../api/client";
 import type { WorkbenchKit, WorkbenchSkill, WorkbenchState, WorkflowRecipe } from "../api/schema";
+import { useDialogLightDismiss } from "../state/useDialogLightDismiss";
 import { useSafeTimers } from "../state/useSafeTimers";
 
 type UnitFilter = "all" | "frontend" | "backend" | "research" | "android" | "mcp";
@@ -125,26 +126,36 @@ export function WorkbenchDeck({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
   const guideDialogRef = useRef<HTMLDialogElement | null>(null);
+  const loadAbortRef = useRef<AbortController | null>(null);
   const { schedule } = useSafeTimers();
+  useDialogLightDismiss(guideDialogRef);
 
   const loadState = useCallback(async () => {
+    loadAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    loadAbortRef.current = ctrl;
     setLoading(true);
     setError(null);
     try {
-      const st = await vaultApi.workbenchState();
+      const st = await vaultApi.workbenchState(ctrl.signal);
+      if (ctrl.signal.aborted) return;
       setState(st);
       if (st.kits.length > 0) {
         setActiveKitId((prev) => (st.kits.some((k) => k.id === prev) ? prev : st.kits[0].id));
       }
     } catch (err) {
+      if (ctrl.signal.aborted) return;
       setError(err instanceof Error ? err.message : "无法读取工程模式配置");
     } finally {
-      setLoading(false);
+      if (!ctrl.signal.aborted) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     void loadState();
+    return () => {
+      loadAbortRef.current?.abort();
+    };
   }, [loadState]);
 
   useEffect(() => {
@@ -586,10 +597,8 @@ export function WorkbenchDeck({
         ref={guideDialogRef}
         className="pg-dialog"
         aria-label="使用说明"
+        {...({ closedby: "any" } as Record<string, string>)}
         onClose={() => setGuideOpen(false)}
-        onClick={(e) => {
-          if (e.target === guideDialogRef.current) setGuideOpen(false);
-        }}
       >
         <div className="p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
