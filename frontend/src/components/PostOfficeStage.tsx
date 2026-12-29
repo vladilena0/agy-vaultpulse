@@ -40,7 +40,6 @@ interface PostOfficeStageProps {
   onManualAdd: () => void;
   onManagerSubmit: (rawText: string) => Promise<void>;
   onForceDirectInsert: () => Promise<void>;
-  onCheckNow: () => Promise<void>;
   onResumePolling: () => void;
   onDismissJob: () => void;
   onRetry: () => void;
@@ -85,7 +84,6 @@ export function PostOfficeStage({
   onManualAdd,
   onManagerSubmit,
   onForceDirectInsert,
-  onCheckNow,
   onResumePolling,
   onDismissJob,
   onRetry,
@@ -758,18 +756,13 @@ export function PostOfficeStage({
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
               {dispatchJob.phase === "processing" && (
-                <>
-                  <button type="button" onClick={() => void onCheckNow()} className="gh-banner-btn">
-                    检查
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void onForceDirectInsert()}
-                    className="gh-banner-btn gh-banner-btn-accent"
-                  >
-                    直接入格
-                  </button>
-                </>
+                <button
+                  type="button"
+                  onClick={() => void onForceDirectInsert()}
+                  className="gh-banner-btn gh-banner-btn-accent"
+                >
+                  直接入格
+                </button>
               )}
               {dispatchJob.phase === "timeout" && (
                 <>

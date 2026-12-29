@@ -42,7 +42,6 @@ interface ParkingGarageProps {
   onManualAdd: () => void;
   onManagerSubmit: (rawText: string) => Promise<void>;
   onForceDirectInsert: () => Promise<void>;
-  onCheckNow: () => Promise<void>;
   onResumePolling: () => void;
   onDismissJob: () => void;
   onRetry: () => void;
@@ -88,7 +87,6 @@ export function ParkingGarage({
   onManualAdd,
   onManagerSubmit,
   onForceDirectInsert,
-  onCheckNow,
   onResumePolling,
   onDismissJob,
   onRetry,
@@ -744,18 +742,13 @@ export function ParkingGarage({
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
               {dispatchJob.phase === "processing" && (
-                <>
-                  <button type="button" onClick={() => void onCheckNow()} className="gh-banner-btn">
-                    检查
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void onForceDirectInsert()}
-                    className="gh-banner-btn gh-banner-btn-accent"
-                  >
-                    直接入库
-                  </button>
-                </>
+                <button
+                  type="button"
+                  onClick={() => void onForceDirectInsert()}
+                  className="gh-banner-btn gh-banner-btn-accent"
+                >
+                  直接入库
+                </button>
               )}
               {dispatchJob.phase === "timeout" && (
                 <>

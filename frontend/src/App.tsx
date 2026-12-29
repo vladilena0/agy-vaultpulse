@@ -431,13 +431,6 @@ export function App() {
     }
   };
 
-  const handleCheckNow = async () => {
-    const cur = jobRef.current;
-    if (!cur || cur.phase !== "processing") return;
-    const found = await pollOnce(cur.baselineIds, cur.startedAt);
-    if (!found) showToast("尚未检测到新记录");
-  };
-
   const handleResumePolling = () => {
     const cur = jobRef.current;
     if (!cur || cur.phase !== "timeout") return;
@@ -734,7 +727,6 @@ export function App() {
               onManualAdd={() => setCreateOpen(true)}
               onManagerSubmit={handleManagerSubmit}
               onForceDirectInsert={handleForceDirectInsert}
-              onCheckNow={handleCheckNow}
               onResumePolling={handleResumePolling}
               onDismissJob={handleDismissJob}
               onRetry={refetch}
@@ -759,7 +751,6 @@ export function App() {
               onManualAdd={() => setCreateOpen(true)}
               onManagerSubmit={handleManagerSubmit}
               onForceDirectInsert={handleForceDirectInsert}
-              onCheckNow={handleCheckNow}
               onResumePolling={handleResumePolling}
               onDismissJob={handleDismissJob}
               onRetry={refetch}
