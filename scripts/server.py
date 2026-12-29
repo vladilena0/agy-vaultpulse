@@ -11,17 +11,25 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as dt
 import json
 import os
 import re
 import sqlite3
+import stat
 import sys
 import tempfile
 import time
 import uuid
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+
+try:
+    import fcntl
+except ImportError:  # Windows 无 fcntl 时平滑降级
+    fcntl = None  # type: ignore[assignment]
 
 ROOT = Path(__file__).resolve().parent.parent
 APP_URI = "ui://vaultpulse/app.html"
@@ -270,6 +278,8 @@ def _connect() -> sqlite3.Connection:
     conn = sqlite3.connect(p, timeout=10.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL;")
+    conn.execute("PRAGMA busy_timeout=5000;")
+    conn.execute("PRAGMA synchronous=NORMAL;")
     return conn
 
 
@@ -332,12 +342,37 @@ def _clean_url(raw: Any) -> str | None:
     return s
 
 
+@contextlib.contextmanager
+def _file_lock(path: Path) -> Iterator[None]:
+    """对同路径的读-改-写临界区加进程级互斥文件锁，防止多会话并发覆写配置或笔记。"""
+    if fcntl is None:
+        yield
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = path.parent / f".{path.name}.vp.lock"
+    fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+
+
 def _atomic_write_text(path: Path, text: str, mode: int | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    target_mode = mode
+    if target_mode is None:
+        if path.exists():
+            target_mode = stat.S_IMODE(path.stat().st_mode)
+        else:
+            # 遵循常规可读权限，避免 mkstemp 默认 0600 意外锁死普通 Markdown 文件
+            target_mode = 0o644
     fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=".vp-sync-", suffix=".tmp")
     try:
-        if mode is not None:
-            os.fchmod(fd, mode)
+        os.fchmod(fd, target_mode)
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(text)
             fh.flush()
@@ -443,54 +478,55 @@ def _upsert_parking_in_obsidian(item: dict[str, Any], content_changed: bool) -> 
     if not num:
         return False
 
-    raw = pk_file.read_text(encoding="utf-8")
-    had_trailing_nl = raw.endswith("\n")
-    lines = raw.splitlines()
-    done = item.get("status") == "done"
-    active_header = PARKING_ACTIVE_HEADER
-    for ln in lines:
-        s = ln.strip()
-        if s.startswith("## ") and s != PARKING_DONE_HEADER and not s.lower().startswith("## archived"):
-            active_header = s
-            break
-    target_header = PARKING_DONE_HEADER if done else active_header
+    with _file_lock(pk_file):
+        raw = pk_file.read_text(encoding="utf-8")
+        had_trailing_nl = raw.endswith("\n")
+        lines = raw.splitlines()
+        done = item.get("status") == "done"
+        active_header = PARKING_ACTIVE_HEADER
+        for ln in lines:
+            s = ln.strip()
+            if s.startswith("## ") and s != PARKING_DONE_HEADER and not s.lower().startswith("## archived"):
+                active_header = s
+                break
+        target_header = PARKING_DONE_HEADER if done else active_header
 
-    existing_idx = None
-    existing_body = None
-    existing_section = None
-    cur_section = None
-    for i, line in enumerate(lines):
-        if line.startswith("## "):
-            cur_section = line.strip()
-        m = PARKING_LINE_RE.match(line)
-        if m and m.group(4).zfill(2) == num:
-            existing_idx = i
-            existing_body = m.group(5)
-            existing_section = cur_section
-            break
+        existing_idx = None
+        existing_body = None
+        existing_section = None
+        cur_section = None
+        for i, line in enumerate(lines):
+            if line.startswith("## "):
+                cur_section = line.strip()
+            m = PARKING_LINE_RE.match(line)
+            if m and m.group(4).zfill(2) == num:
+                existing_idx = i
+                existing_body = m.group(5)
+                existing_section = cur_section
+                break
 
-    preserve_body = existing_body if (existing_body is not None and not content_changed) else None
-    new_line = _format_parking_line(
-        num,
-        done,
-        str(item.get("title") or ""),
-        str(item.get("summary") or ""),
-        preserve_body=preserve_body,
-    )
+        preserve_body = existing_body if (existing_body is not None and not content_changed) else None
+        new_line = _format_parking_line(
+            num,
+            done,
+            str(item.get("title") or ""),
+            str(item.get("summary") or ""),
+            preserve_body=preserve_body,
+        )
 
-    if existing_idx is not None:
-        if existing_section == target_header:
-            lines[existing_idx] = new_line
+        if existing_idx is not None:
+            if existing_section == target_header:
+                lines[existing_idx] = new_line
+            else:
+                lines.pop(existing_idx)
+                lines = _insert_under_section(lines, target_header, new_line)
         else:
-            lines.pop(existing_idx)
             lines = _insert_under_section(lines, target_header, new_line)
-    else:
-        lines = _insert_under_section(lines, target_header, new_line)
 
-    lines = _update_frontmatter_date(lines, dt.date.today().isoformat())
-    rendered = "\n".join(lines) + ("\n" if had_trailing_nl else "")
-    _atomic_write_text(pk_file, rendered)
-    return True
+        lines = _update_frontmatter_date(lines, dt.date.today().isoformat())
+        rendered = "\n".join(lines) + ("\n" if had_trailing_nl else "")
+        _atomic_write_text(pk_file, rendered)
+        return True
 
 
 def _delete_parking_from_obsidian(nums: list[str]) -> bool:
@@ -498,23 +534,24 @@ def _delete_parking_from_obsidian(nums: list[str]) -> bool:
     if not nums or not pk_file or not pk_file.exists():
         return False
     num_set = {n.zfill(2) for n in nums if n}
-    raw = pk_file.read_text(encoding="utf-8")
-    had_trailing_nl = raw.endswith("\n")
-    lines = raw.splitlines()
-    kept: list[str] = []
-    removed = False
-    for line in lines:
-        m = PARKING_LINE_RE.match(line)
-        if m and m.group(4).zfill(2) in num_set:
-            removed = True
-            continue
-        kept.append(line)
-    if not removed:
-        return False
-    kept = _update_frontmatter_date(kept, dt.date.today().isoformat())
-    rendered = "\n".join(kept) + ("\n" if had_trailing_nl else "")
-    _atomic_write_text(pk_file, rendered)
-    return True
+    with _file_lock(pk_file):
+        raw = pk_file.read_text(encoding="utf-8")
+        had_trailing_nl = raw.endswith("\n")
+        lines = raw.splitlines()
+        kept: list[str] = []
+        removed = False
+        for line in lines:
+            m = PARKING_LINE_RE.match(line)
+            if m and m.group(4).zfill(2) in num_set:
+                removed = True
+                continue
+            kept.append(line)
+        if not removed:
+            return False
+        kept = _update_frontmatter_date(kept, dt.date.today().isoformat())
+        rendered = "\n".join(kept) + ("\n" if had_trailing_nl else "")
+        _atomic_write_text(pk_file, rendered)
+        return True
 
 
 def _split_parking_title_summary(raw_text: str, done: bool) -> tuple[str, str]:
@@ -1462,45 +1499,50 @@ def _sync_mcp_servers(
     if not mcp_path.exists() and not vault_path.exists():
         return []
 
-    mcp_cfg = _read_json_safe(mcp_path)
-    vault_cfg = _read_json_safe(vault_path)
-    servers = mcp_cfg.setdefault("mcpServers", {})
-    vault_servers = vault_cfg.setdefault("mcpServers", {})
+    with _file_lock(mcp_path):
+        mcp_cfg = _read_json_safe(mcp_path)
+        vault_cfg = _read_json_safe(vault_path)
+        servers = mcp_cfg.setdefault("mcpServers", {})
+        vault_servers = vault_cfg.setdefault("mcpServers", {})
 
-    changed: list[str] = []
-    vault_dirty = False
-    for mid in sorted(managed_ids | force_off):
-        cur = servers.get(mid)
-        if isinstance(cur, dict):
-            cleaned = _clean_mcp_entry(cur)
-            if vault_servers.get(mid) != cleaned:
-                vault_servers[mid] = cleaned
-                vault_dirty = True
+        changed: list[str] = []
+        vault_dirty = False
+        for mid in sorted(managed_ids | force_off):
+            cur = servers.get(mid)
+            if isinstance(cur, dict):
+                cleaned = _clean_mcp_entry(cur)
+                if vault_servers.get(mid) != cleaned:
+                    vault_servers[mid] = cleaned
+                    vault_dirty = True
 
-        prev_on = isinstance(cur, dict) and not bool(cur.get("disabled", False))
-        want_on = (mid in target_on) and (mid not in force_off)
+            prev_on = isinstance(cur, dict) and not bool(cur.get("disabled", False))
+            want_on = (mid in target_on) and (mid not in force_off)
 
-        if want_on:
-            stored = vault_servers.get(mid)
-            if isinstance(stored, dict):
-                servers[mid] = _clean_mcp_entry(stored)
-                if not prev_on and mid in managed_ids:
-                    changed.append(f"+mcp:{mid}")
-        else:
-            if mid in servers:
-                del servers[mid]
-                if prev_on and mid in managed_ids:
-                    changed.append(f"-mcp:{mid}")
+            if want_on:
+                stored = vault_servers.get(mid)
+                if isinstance(stored, dict):
+                    servers[mid] = _clean_mcp_entry(stored)
+                    if not prev_on and mid in managed_ids:
+                        changed.append(f"+mcp:{mid}")
+            else:
+                if mid in servers:
+                    del servers[mid]
+                    if prev_on and mid in managed_ids:
+                        changed.append(f"-mcp:{mid}")
 
-    if vault_dirty or (vault_servers and not vault_path.exists()):
-        _atomic_write_text(
-            vault_path,
-            json.dumps(vault_cfg, ensure_ascii=False, indent=2) + "\n",
-            mode=0o600,
-        )
-    if mcp_path.exists() or servers:
-        _atomic_write_text(mcp_path, json.dumps(mcp_cfg, ensure_ascii=False, indent=2) + "\n")
-    return changed
+        if vault_dirty or (vault_servers and not vault_path.exists()):
+            _atomic_write_text(
+                vault_path,
+                json.dumps(vault_cfg, ensure_ascii=False, indent=2) + "\n",
+                mode=0o600,
+            )
+        if mcp_path.exists() or servers:
+            _atomic_write_text(
+                mcp_path,
+                json.dumps(mcp_cfg, ensure_ascii=False, indent=2) + "\n",
+                mode=0o600,
+            )
+        return changed
 
 
 def apply_engineering_mode(mode_id: str) -> dict[str, Any]:
@@ -1510,36 +1552,42 @@ def apply_engineering_mode(mode_id: str) -> dict[str, Any]:
         raise ValueError(f"未知工程模式: {mode_id}")
 
     cfg_path = CONFIG_DIR / "config.json"
-    cfg = _read_json_safe(cfg_path)
-
     target_kits = set(target.get("kits") or [])
     target_plugins = set(target.get("plugins") or [])
     target_mcps = set(target.get("mcps") or [])
 
     changed: list[str] = []
-    for ks in wb_cfg["kits"]:
-        kid = ks["id"]
-        want = kid in target_kits
-        if _set_plugin_flag(cfg, kid, want):
-            changed.append(f"{'+' if want else '-'}{kid}")
+    with _file_lock(cfg_path):
+        cfg = _read_json_safe(cfg_path)
 
-    for ps in wb_cfg["units"]:
-        if ps["kind"] != "plugin":
-            continue
-        pid = ps["id"]
-        want = pid in target_plugins
-        if _set_plugin_flag(cfg, pid, want):
-            changed.append(f"{'+' if want else '-'}{pid}")
+        for ks in wb_cfg["kits"]:
+            kid = ks["id"]
+            want = kid in target_kits
+            if _set_plugin_flag(cfg, kid, want):
+                changed.append(f"{'+' if want else '-'}{kid}")
 
-    for dup in ("playwright-mcp", "chrome-devtools-plugin"):
-        if dup in (cfg.get("plugins") or {}):
-            _set_plugin_flag(cfg, dup, False)
+        for ps in wb_cfg["units"]:
+            if ps["kind"] != "plugin":
+                continue
+            pid = ps["id"]
+            want = pid in target_plugins
+            if _set_plugin_flag(cfg, pid, want):
+                changed.append(f"{'+' if want else '-'}{pid}")
 
-    for daily_p in wb_cfg["protected"]:
-        if daily_p in (cfg.get("plugins") or {}):
-            _set_plugin_flag(cfg, daily_p, True)
+        # 仅当用户预设未显式包含时，才自动关闭常见重复浏览器插件，避免覆写用户的显式配置
+        for dup in ("playwright-mcp", "chrome-devtools-plugin"):
+            if dup not in target_plugins and dup in (cfg.get("plugins") or {}):
+                _set_plugin_flag(cfg, dup, False)
 
-    _atomic_write_text(cfg_path, json.dumps(cfg, ensure_ascii=False, indent=2) + "\n")
+        for daily_p in wb_cfg["protected"]:
+            if daily_p in (cfg.get("plugins") or {}):
+                _set_plugin_flag(cfg, daily_p, True)
+
+        _atomic_write_text(
+            cfg_path,
+            json.dumps(cfg, ensure_ascii=False, indent=2) + "\n",
+            mode=0o600,
+        )
 
     managed_mcps = {p["id"] for p in wb_cfg["units"] if p["kind"] == "mcp"}
     force_off = {"stitch"} if any(p["id"] == "stitch" and p["kind"] == "plugin" for p in wb_cfg["units"]) else set()
@@ -1563,9 +1611,14 @@ def toggle_workbench_unit(unit_id: str, kind: str, enabled: bool) -> dict[str, A
         if unit_id not in (allowed_kits | allowed_plugins):
             raise ValueError(f"未受管插件: {unit_id}")
         cfg_path = CONFIG_DIR / "config.json"
-        cfg = _read_json_safe(cfg_path)
-        _set_plugin_flag(cfg, unit_id, enabled)
-        _atomic_write_text(cfg_path, json.dumps(cfg, ensure_ascii=False, indent=2) + "\n")
+        with _file_lock(cfg_path):
+            cfg = _read_json_safe(cfg_path)
+            _set_plugin_flag(cfg, unit_id, enabled)
+            _atomic_write_text(
+                cfg_path,
+                json.dumps(cfg, ensure_ascii=False, indent=2) + "\n",
+                mode=0o600,
+            )
         if unit_id == "stitch" and enabled:
             _sync_mcp_servers(set(), set(), force_off={"stitch"})
     elif kind == "mcp":
@@ -1573,28 +1626,33 @@ def toggle_workbench_unit(unit_id: str, kind: str, enabled: bool) -> dict[str, A
             raise ValueError(f"未受管 MCP: {unit_id}")
         mcp_path = CONFIG_DIR / "mcp_config.json"
         vault_path = _mcp_vault_path()
-        mcp_cfg = _read_json_safe(mcp_path)
-        vault_cfg = _read_json_safe(vault_path)
-        servers = mcp_cfg.setdefault("mcpServers", {})
-        vault_servers = vault_cfg.setdefault("mcpServers", {})
-        if unit_id not in servers and unit_id not in vault_servers:
-            raise ValueError(f"mcp_config.json / mcp_vault.json 中未找到 {unit_id}")
-        if enabled:
-            entry = servers.get(unit_id) if isinstance(servers.get(unit_id), dict) else vault_servers.get(unit_id)
-            assert isinstance(entry, dict)
-            cleaned = _clean_mcp_entry(entry)
-            servers[unit_id] = cleaned
-            vault_servers[unit_id] = cleaned
-        else:
-            if isinstance(servers.get(unit_id), dict):
-                vault_servers[unit_id] = _clean_mcp_entry(servers[unit_id])
-                del servers[unit_id]
-        _atomic_write_text(
-            vault_path,
-            json.dumps(vault_cfg, ensure_ascii=False, indent=2) + "\n",
-            mode=0o600,
-        )
-        _atomic_write_text(mcp_path, json.dumps(mcp_cfg, ensure_ascii=False, indent=2) + "\n")
+        with _file_lock(mcp_path):
+            mcp_cfg = _read_json_safe(mcp_path)
+            vault_cfg = _read_json_safe(vault_path)
+            servers = mcp_cfg.setdefault("mcpServers", {})
+            vault_servers = vault_cfg.setdefault("mcpServers", {})
+            if unit_id not in servers and unit_id not in vault_servers:
+                raise ValueError(f"mcp_config.json / mcp_vault.json 中未找到 {unit_id}")
+            if enabled:
+                entry = servers.get(unit_id) if isinstance(servers.get(unit_id), dict) else vault_servers.get(unit_id)
+                assert isinstance(entry, dict)
+                cleaned = _clean_mcp_entry(entry)
+                servers[unit_id] = cleaned
+                vault_servers[unit_id] = cleaned
+            else:
+                if isinstance(servers.get(unit_id), dict):
+                    vault_servers[unit_id] = _clean_mcp_entry(servers[unit_id])
+                    del servers[unit_id]
+            _atomic_write_text(
+                vault_path,
+                json.dumps(vault_cfg, ensure_ascii=False, indent=2) + "\n",
+                mode=0o600,
+            )
+            _atomic_write_text(
+                mcp_path,
+                json.dumps(mcp_cfg, ensure_ascii=False, indent=2) + "\n",
+                mode=0o600,
+            )
     else:
         raise ValueError(f"非法类型: {kind}")
 

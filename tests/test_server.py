@@ -326,6 +326,54 @@ class VaultPulseServerE2ETest(unittest.TestCase):
         finally:
             self._close(proc2)
 
+    def test_config_permissions_0600_and_markdown_mode_preserved(self) -> None:
+        cfg_p = self.config_dir / "config.json"
+        mcp_p = self.config_dir / "mcp_config.json"
+        pk_p = self.vault_dir / "00-Dashboard/Parking-Lot.md"
+        cfg_p.chmod(0o644)
+        mcp_p.chmod(0o644)
+        pk_p.chmod(0o644)
+
+        self._call(self.proc, self.rid, "vp_apply_mode", {"mode": "minimal"})
+        self._call(self.proc, self.rid, "vp_create_item", {
+            "kind": "parking",
+            "title": "Check markdown permission preserved",
+            "category": "后端基建",
+        })
+
+        self.assertEqual(cfg_p.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(mcp_p.stat().st_mode & 0o777, 0o600)
+        self.assertEqual((self.config_dir / "mcp_vault.json").stat().st_mode & 0o777, 0o600)
+        self.assertEqual(pk_p.stat().st_mode & 0o777, 0o644)
+
+    def test_apply_mode_respects_explicit_chrome_devtools_plugin(self) -> None:
+        custom_data = self.tmp / "cdp-mode-data"
+        custom_data.mkdir(parents=True, exist_ok=True)
+        (custom_data / "settings.json").write_text(json.dumps({
+            "workbench": {
+                "protected_plugins": ["vaultpulse"],
+                "kits": [],
+                "units": [
+                    {"id": "chrome-devtools-plugin", "label": "DevTools 技能", "domain": "frontend", "kind": "plugin", "summary": "7 skills"},
+                ],
+                "modes": [
+                    {"id": "fe", "label": "前端", "summary": "FE", "kits": [], "plugins": ["chrome-devtools-plugin"], "mcps": []},
+                ],
+            }
+        }), encoding="utf-8")
+        cfg = json.loads((self.config_dir / "config.json").read_text(encoding="utf-8"))
+        cfg.setdefault("plugins", {})["chrome-devtools-plugin"] = {"enabled": False}
+        (self.config_dir / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
+
+        proc, rid = self._spawn(custom_data, self.config_dir, vault_dir=None)
+        try:
+            st = self._call(proc, rid, "vp_apply_mode", {"mode": "fe"})["structuredContent"]
+            self.assertEqual(st["active_mode"], "fe")
+            cfg_after = json.loads((self.config_dir / "config.json").read_text(encoding="utf-8"))
+            self.assertTrue(cfg_after["plugins"]["chrome-devtools-plugin"]["enabled"])
+        finally:
+            self._close(proc)
+
 
 if __name__ == "__main__":
     unittest.main()
