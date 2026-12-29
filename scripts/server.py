@@ -1054,13 +1054,64 @@ def _resolve_workbench_config() -> dict[str, Any]:
     vault_cfg = _read_json_safe(_mcp_vault_path())
 
     if isinstance(wb, dict) and wb.get("modes"):
-        protected = tuple(str(x) for x in (wb.get("protected_plugins") or DEFAULT_PROTECTED_PLUGINS))
-        kits = [k for k in (wb.get("kits") or []) if isinstance(k, dict) and k.get("id")]
-        units = [u for u in (wb.get("units") or []) if isinstance(u, dict) and u.get("id")]
-        modes = [m for m in (wb.get("modes") or []) if isinstance(m, dict) and m.get("id")]
-        recipes = [r for r in (wb.get("recipes") or []) if isinstance(r, dict) and r.get("id")]
+        protected = set(str(x) for x in (wb.get("protected_plugins") or DEFAULT_PROTECTED_PLUGINS)) | {"vaultpulse"}
+        kits = [dict(k) for k in (wb.get("kits") or []) if isinstance(k, dict) and k.get("id")]
+        units = [dict(u) for u in (wb.get("units") or []) if isinstance(u, dict) and u.get("id")]
+        modes = [dict(m) for m in (wb.get("modes") or []) if isinstance(m, dict) and m.get("id")]
+        recipes = [dict(r) for r in (wb.get("recipes") or []) if isinstance(r, dict) and r.get("id")]
+
+        # 在保留个人白名单置顶顺序的同时，自动补全扫描其余全部已安装/已禁用插件与新增 MCP
+        known_pids = protected | {k["id"] for k in kits} | {u["id"] for u in units if u.get("kind") == "plugin"}
+        plugins_root = CONFIG_DIR / "plugins"
+        if plugins_root.exists():
+            for pdir in sorted(plugins_root.iterdir()):
+                if not pdir.is_dir() or pdir.name.startswith(".") or pdir.name in known_pids:
+                    continue
+                pid = pdir.name
+                meta = _read_json_safe(pdir / "plugin.json")
+                label = str(meta.get("displayName") or meta.get("name") or pid)
+                desc = str(meta.get("description") or "")[:64]
+                units.append({
+                    "id": pid,
+                    "label": label,
+                    "domain": "extra",
+                    "kind": "plugin",
+                    "summary": desc or "已安装插件",
+                })
+                known_pids.add(pid)
+
+        for pid in sorted((cfg.get("plugins") or {}).keys()):
+            if pid in known_pids:
+                continue
+            units.append({
+                "id": pid,
+                "label": pid,
+                "domain": "extra",
+                "kind": "plugin",
+                "summary": "已配置插件",
+            })
+            known_pids.add(pid)
+
+        known_mcps = {"vaultpulse"} | {u["id"] for u in units if u.get("kind") == "mcp"}
+        has_stitch_plugin = any(u.get("id") == "stitch" and u.get("kind") == "plugin" for u in units)
+        all_mcps = sorted(
+            set((mcp_cfg.get("mcpServers") or {}).keys())
+            | set((vault_cfg.get("mcpServers") or {}).keys())
+        )
+        for mid in all_mcps:
+            if mid in known_mcps or (mid == "stitch" and has_stitch_plugin):
+                continue
+            units.append({
+                "id": mid,
+                "label": mid,
+                "domain": "extra",
+                "kind": "mcp",
+                "summary": "MCP 服务",
+            })
+            known_mcps.add(mid)
+
         return {
-            "protected": set(protected) | {"vaultpulse"},
+            "protected": protected,
             "kits": kits,
             "units": units,
             "modes": modes,
@@ -1261,17 +1312,35 @@ def get_workbench_state() -> dict[str, Any]:
     units_out: list[dict[str, Any]] = []
     active_plugins: set[str] = set()
     active_mcps: set[str] = set()
+    extra_plugin_skills: list[dict[str, Any]] = []
     for ps in unit_specs:
         pid = ps["id"]
         if ps["kind"] == "plugin":
             en = _plugin_enabled(cfg, pid)
             if en:
                 active_plugins.add(pid)
+            # 顺带汇总所有普通/已禁用插件内自带的 Skill，供用户无需开启整包即可定点单唤
+            for sk in _scan_skills_in_dir(CONFIG_DIR / "plugins" / pid / "skills", ps.get("domain", "extra"), "extra-skills"):
+                sk["id"] = f"{pid}:{sk['id']}"
+                if sk["name"] != pid:
+                    sk["name"] = f"{pid} / {sk['name']}"
+                extra_plugin_skills.append(sk)
         else:
             en = _mcp_enabled(mcp_cfg, pid)
             if en:
                 active_mcps.add(pid)
         units_out.append({**ps, "enabled": en})
+
+    if extra_plugin_skills:
+        kits_out.append({
+            "id": "extra-skills",
+            "label": "其他插件",
+            "domain": "extra",
+            "summary": f"其余已装/已禁用插件自带 Skill（共 {len(extra_plugin_skills)} 个，可直接单唤）",
+            "enabled": False,
+            "locked": True,
+            "skills": extra_plugin_skills,
+        })
 
     active_mode = "custom"
     managed_plugin_ids = {p["id"] for p in unit_specs if p["kind"] == "plugin"}
@@ -1417,8 +1486,8 @@ def apply_engineering_mode(mode_id: str) -> dict[str, Any]:
 
 def toggle_workbench_unit(unit_id: str, kind: str, enabled: bool) -> dict[str, Any]:
     wb_cfg = _resolve_workbench_config()
-    if unit_id in wb_cfg["protected"] or unit_id == "core":
-        raise ValueError(f"{unit_id} 为受保护日常底座，不允许关闭")
+    if unit_id in wb_cfg["protected"] or unit_id in ("core", "extra-skills"):
+        raise ValueError(f"{unit_id} 为受保护或只读汇总分组，不允许直接开关")
     allowed_kits = {k["id"] for k in wb_cfg["kits"]}
     allowed_plugins = {p["id"] for p in wb_cfg["units"] if p["kind"] == "plugin"}
     allowed_mcps = {p["id"] for p in wb_cfg["units"] if p["kind"] == "mcp"}

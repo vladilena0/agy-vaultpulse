@@ -9,6 +9,7 @@ import {
   Paperclip,
   Play,
   RefreshCw,
+  Search,
   X,
 } from "lucide-react";
 import { vaultApi } from "../api/client";
@@ -105,7 +106,10 @@ export function WorkbenchDeck({
   const [error, setError] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [activeKitId, setActiveKitId] = useState<string>("core");
+  const [skillQuery, setSkillQuery] = useState("");
   const [switchesOpen, setSwitchesOpen] = useState(false);
+  const [extraOpen, setExtraOpen] = useState(false);
+  const [extraQuery, setExtraQuery] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
   const guideDialogRef = useRef<HTMLDialogElement | null>(null);
@@ -314,7 +318,7 @@ export function WorkbenchDeck({
       <section aria-label="Skill" className="wb-card">
         <div className="wb-card-head">
           <h2 className="wb-section-title">Skill</h2>
-          {currentKit && currentKit.skills.length > 0 && (
+          {currentKit && currentKit.id !== "extra-skills" && currentKit.skills.length > 0 && (
             <button
               type="button"
               onClick={() =>
@@ -337,7 +341,10 @@ export function WorkbenchDeck({
                 key={kit.id}
                 type="button"
                 data-active={active}
-                onClick={() => setActiveKitId(kit.id)}
+                onClick={() => {
+                  setActiveKitId(kit.id);
+                  setSkillQuery("");
+                }}
                 className="pg-chip shrink-0 gap-1.5"
               >
                 <span aria-hidden="true" className="wb-dot" data-on={kit.enabled ? "true" : "false"} />
@@ -348,6 +355,20 @@ export function WorkbenchDeck({
           })}
         </div>
 
+        {(currentKit?.skills.length ?? 0) > 10 && (
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-[var(--pg-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={skillQuery}
+              onChange={(e) => setSkillQuery(e.target.value)}
+              placeholder={`筛选 ${currentKit?.skills.length ?? 0} 个 Skill…`}
+              aria-label="筛选 Skill"
+              className="pg-input pl-8 py-1 text-[12px]"
+            />
+          </div>
+        )}
+
         <div className="wb-skill-list">
           {loading && !state ? (
             Array.from({ length: 3 }).map((_, i) => (
@@ -356,12 +377,19 @@ export function WorkbenchDeck({
                 <div className="h-3 w-1/2 pg-skeleton" />
               </div>
             ))
-          ) : (currentKit?.skills ?? []).length === 0 ? (
-            <div className="text-[12.5px] text-[var(--pg-muted)] py-4 text-center">
-              当前目录暂无 Skill（将 `SKILL.md` 放入 `~/.gemini/config/skills/` 即可自动识别）
-            </div>
-          ) : (
-            (currentKit?.skills ?? []).map((sk) => {
+          ) : (() => {
+            const q = skillQuery.trim().toLowerCase();
+            const filtered = (currentKit?.skills ?? []).filter(
+              (sk) => !q || sk.name.toLowerCase().includes(q) || sk.summary.toLowerCase().includes(q),
+            );
+            if (filtered.length === 0) {
+              return (
+                <div className="text-[12.5px] text-[var(--pg-muted)] py-4 text-center">
+                  {q ? "没有匹配的 Skill" : "当前目录暂无 Skill（将 SKILL.md 放入 ~/.gemini/config/skills/ 即可自动识别）"}
+                </div>
+              );
+            }
+            return filtered.map((sk) => {
               const prompt = buildSingleSkillPrompt(sk);
               return (
                 <div key={sk.id} className="wb-skill-row">
@@ -399,8 +427,8 @@ export function WorkbenchDeck({
                   </div>
                 </div>
               );
-            })
-          )}
+            });
+          })()}
         </div>
       </section>
 
@@ -454,33 +482,105 @@ export function WorkbenchDeck({
               </div>
             )}
 
-            {state.units.length > 0 && (
-              <div className="space-y-1.5">
-                <div className="wb-group-label">插件与 MCP 服务</div>
-                <div className="wb-toggle-grid">
-                  {state.units.map((u) => {
-                    const busy = busyKey === `unit:${u.kind}:${u.id}`;
-                    return (
+            {(() => {
+              const primaryUnits = state.units.filter((u) => u.domain !== "extra");
+              const extraUnits = state.units.filter((u) => u.domain === "extra");
+              const eq = extraQuery.trim().toLowerCase();
+              const filteredExtra = extraUnits.filter(
+                (u) => !eq || u.label.toLowerCase().includes(eq) || u.id.toLowerCase().includes(eq) || u.summary.toLowerCase().includes(eq),
+              );
+              const extraOnCount = extraUnits.filter((u) => u.enabled).length;
+              return (
+                <>
+                  {primaryUnits.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="wb-group-label">插件与 MCP 服务</div>
+                      <div className="wb-toggle-grid">
+                        {primaryUnits.map((u) => {
+                          const busy = busyKey === `unit:${u.kind}:${u.id}`;
+                          return (
+                            <button
+                              key={`${u.kind}-${u.id}`}
+                              type="button"
+                              disabled={Boolean(busyKey)}
+                              data-on={u.enabled}
+                              title={u.summary}
+                              onClick={() => void handleToggleUnit(u.id, u.kind, !u.enabled)}
+                              className="wb-toggle-pill"
+                            >
+                              <span className="wb-dot" data-on={u.enabled ? "true" : "false"} />
+                              <span className="truncate font-medium">{u.label}</span>
+                              <span className="font-tabular text-[10px] opacity-60 ml-auto uppercase">
+                                {busy ? "…" : u.kind === "mcp" ? "MCP" : ""}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {extraUnits.length > 0 && (
+                    <div className="space-y-2 pt-1 border-t border-[var(--pg-border)]">
                       <button
-                        key={`${u.kind}-${u.id}`}
                         type="button"
-                        disabled={Boolean(busyKey)}
-                        data-on={u.enabled}
-                        title={u.summary}
-                        onClick={() => void handleToggleUnit(u.id, u.kind, !u.enabled)}
-                        className="wb-toggle-pill"
+                        onClick={() => setExtraOpen((v) => !v)}
+                        aria-expanded={extraOpen}
+                        className="w-full flex items-center justify-between bg-transparent border-0 p-0 cursor-pointer text-left"
                       >
-                        <span className="wb-dot" data-on={u.enabled ? "true" : "false"} />
-                        <span className="truncate font-medium">{u.label}</span>
-                        <span className="font-tabular text-[10px] opacity-60 ml-auto uppercase">
-                          {busy ? "…" : u.kind === "mcp" ? "MCP" : ""}
-                        </span>
+                        <div className="wb-group-label">
+                          其他已装插件与 MCP（{extraUnits.length}
+                          {extraOnCount > 0 ? ` · 已开 ${extraOnCount}` : ""}）
+                        </div>
+                        {extraOpen ? (
+                          <ChevronUp className="w-3.5 h-3.5 text-[var(--pg-muted)]" />
+                        ) : (
+                          <ChevronDown className="w-3.5 h-3.5 text-[var(--pg-muted)]" />
+                        )}
                       </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
+
+                      {extraOpen && (
+                        <div className="space-y-2">
+                          <div className="relative">
+                            <Search className="w-3.5 h-3.5 text-[var(--pg-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                              type="search"
+                              value={extraQuery}
+                              onChange={(e) => setExtraQuery(e.target.value)}
+                              placeholder={`筛选 ${extraUnits.length} 个插件 / MCP…`}
+                              aria-label="筛选其他已装插件"
+                              className="pg-input pl-8 py-1 text-[12px]"
+                            />
+                          </div>
+                          <div className="wb-toggle-grid">
+                            {filteredExtra.map((u) => {
+                              const busy = busyKey === `unit:${u.kind}:${u.id}`;
+                              return (
+                                <button
+                                  key={`${u.kind}-${u.id}`}
+                                  type="button"
+                                  disabled={Boolean(busyKey)}
+                                  data-on={u.enabled}
+                                  title={u.summary}
+                                  onClick={() => void handleToggleUnit(u.id, u.kind, !u.enabled)}
+                                  className="wb-toggle-pill"
+                                >
+                                  <span className="wb-dot" data-on={u.enabled ? "true" : "false"} />
+                                  <span className="truncate font-medium">{u.label}</span>
+                                  <span className="font-tabular text-[10px] opacity-60 ml-auto uppercase">
+                                    {busy ? "…" : u.kind === "mcp" ? "MCP" : ""}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
           </div>
         )}
       </section>

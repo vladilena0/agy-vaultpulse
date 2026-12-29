@@ -250,6 +250,50 @@ class VaultPulseServerE2ETest(unittest.TestCase):
         })
         self.assertTrue(err.get("isError"))
 
+    def test_custom_settings_still_discovers_disabled_extra_plugins_and_skills(self) -> None:
+        custom_data = self.tmp / "custom-wb-data"
+        custom_data.mkdir(parents=True, exist_ok=True)
+        (custom_data / "settings.json").write_text(json.dumps({
+            "workbench": {
+                "protected_plugins": ["vaultpulse"],
+                "kits": [{"id": "kit-frontend", "label": "Frontend", "domain": "frontend", "summary": "UI"}],
+                "units": [],
+                "modes": [{"id": "daily", "label": "Minimal", "summary": "Base", "kits": [], "plugins": [], "mcps": []}],
+            }
+        }), encoding="utf-8")
+
+        extra_skill = self.config_dir / "plugins" / "disabled-figma" / "skills" / "figma-sync" / "SKILL.md"
+        extra_skill.parent.mkdir(parents=True, exist_ok=True)
+        extra_skill.write_text("---\nname: figma-sync\ndescription: >-\n  Sync Figma frames to CSS tokens.\n---\n", encoding="utf-8")
+        (self.config_dir / "plugins" / "disabled-figma" / "plugin.json").write_text(
+            json.dumps({"name": "disabled-figma", "displayName": "Figma Bridge", "description": "Design sync"}),
+            encoding="utf-8",
+        )
+        cfg = json.loads((self.config_dir / "config.json").read_text(encoding="utf-8"))
+        cfg.setdefault("plugins", {})["disabled-figma"] = {"enabled": False}
+        (self.config_dir / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
+
+        proc, rid = self._spawn(custom_data, self.config_dir, vault_dir=None)
+        try:
+            st = self._call(proc, rid, "vp_workbench_state")["structuredContent"]
+            extra_u = next((u for u in st["units"] if u["id"] == "disabled-figma"), None)
+            self.assertIsNotNone(extra_u)
+            self.assertEqual(extra_u["domain"], "extra")
+            self.assertFalse(extra_u["enabled"])
+
+            extra_kit = next((k for k in st["kits"] if k["id"] == "extra-skills"), None)
+            self.assertIsNotNone(extra_kit)
+            sk = next((s for s in extra_kit["skills"] if "figma-sync" in s["name"]), None)
+            self.assertIsNotNone(sk)
+            self.assertIn("Sync Figma frames", sk["summary"])
+
+            st2 = self._call(proc, rid, "vp_toggle_unit", {
+                "id": "disabled-figma", "kind": "plugin", "enabled": True,
+            })["structuredContent"]
+            self.assertTrue(any(u["id"] == "disabled-figma" and u["enabled"] for u in st2["units"]))
+        finally:
+            self._close(proc)
+
 
 if __name__ == "__main__":
     unittest.main()
