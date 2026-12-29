@@ -612,6 +612,7 @@
     line-height: 1.25;
     box-shadow: 0 3px 8px rgba(32, 24, 16, 0.22);
     cursor: pointer;
+    overflow: hidden;
     white-space: nowrap;
     transition: opacity 220ms var(--ease-out), transform 180ms var(--ease-out);
   }
@@ -745,8 +746,8 @@
 
   /* 窄侧栏满位（6 车全满）时精简车牌尺寸，避免双排车牌互相碰擦 */
   .gh-courtyard-shell[data-wide="false"] .gh-curb-plate {
-    max-width: 62px;
-    padding: 1px 5px;
+    max-width: 66px;
+    padding: 1px 6px;
     font-size: 9.5px;
   }
 

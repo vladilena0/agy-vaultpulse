@@ -7,6 +7,7 @@
     "dev": "vite --port 5176",
     "build": "tsc -b && vite build",
     "build:plugin": "tsc -b && SINGLE_FILE=1 vite build && cp dist-single/index.html ../scripts/app.html",
+    "test": "node --test src/state/dispatchMachine.test.ts",
     "preview": "vite preview --port 4176"
   },
   "dependencies": {
