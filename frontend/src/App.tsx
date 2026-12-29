@@ -218,22 +218,21 @@ export function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.isComposing || e.keyCode === 229) return;
+      const target = e.target as HTMLElement | null;
+      const isEditing = Boolean(
+        target &&
+          (target.tagName === "INPUT" ||
+            target.tagName === "TEXTAREA" ||
+            target.tagName === "SELECT" ||
+            target.isContentEditable),
+      );
       if (e.key === "Escape") {
         if (activeItem) setActiveItem(null);
         else if (toolsExpanded) setToolsExpanded(false);
+        else if (isEditing && target) target.blur();
         return;
       }
-      if (e.metaKey || e.ctrlKey || e.altKey || activeItem || createOpen) return;
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.tagName === "SELECT" ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
+      if (e.metaKey || e.ctrlKey || e.altKey || activeItem || createOpen || isEditing) return;
       if (e.key === "1") {
         setMainView("parking");
         setSearchQuery("");
