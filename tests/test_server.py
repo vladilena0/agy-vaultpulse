@@ -374,6 +374,20 @@ class VaultPulseServerE2ETest(unittest.TestCase):
         finally:
             self._close(proc)
 
+    def test_batch_delete_parking_syncs_to_obsidian(self) -> None:
+        pk_md = self.vault_dir / "00-Dashboard/Parking-Lot.md"
+        a = self._call(self.proc, self.rid, "vp_create_item", {"kind": "parking", "title": "Batch del A"})["structuredContent"]
+        b = self._call(self.proc, self.rid, "vp_create_item", {"kind": "parking", "title": "Batch del B"})["structuredContent"]
+        num_a, num_b = a["code"].split("-")[1], b["code"].split("-")[1]
+        self.assertIn(f"**#{num_a}**", pk_md.read_text(encoding="utf-8"))
+        self.assertIn(f"**#{num_b}**", pk_md.read_text(encoding="utf-8"))
+
+        res = self._call(self.proc, self.rid, "vp_batch", {"ids": [a["id"], b["id"]], "action": "delete"})["structuredContent"]
+        self.assertEqual(res["affected"], 2)
+        after_md = pk_md.read_text(encoding="utf-8")
+        self.assertNotIn(f"**#{num_a}**", after_md)
+        self.assertNotIn(f"**#{num_b}**", after_md)
+
 
 if __name__ == "__main__":
     unittest.main()
