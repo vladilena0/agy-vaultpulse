@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "vaultpulse": {
+      "command": "python3",
+      "args": [
+        "-B",
+        "-X",
+        "utf8",
+        "${PLUGIN_ROOT}/scripts/server.py",
+        "--data-dir",
+        "${PLUGIN_DATA}"
+      ]
+    }
+  }
+}

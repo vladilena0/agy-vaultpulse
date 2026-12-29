@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+"""Self-contained E2E regression tests for VaultPulse MCP App server.
+
+Zero host-specific dependencies: uses the bundled `examples/sample-vault/` fixture
+and isolated temporary directories so tests run identically locally and in CI.
+"""
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SERVER_PY = ROOT / "scripts" / "server.py"
+SAMPLE_VAULT = ROOT / "examples" / "sample-vault"
+
+
+class VaultPulseServerE2ETest(unittest.TestCase):
+    def _spawn(
+        self,
+        data_dir: Path,
+        config_dir: Path,
+        vault_dir: Path | None = None,
+    ) -> tuple[subprocess.Popen[str], list[int]]:
+        cmd = [
+            "python3", "-B", "-X", "utf8", str(SERVER_PY),
+            "--data-dir", str(data_dir),
+            "--config-dir", str(config_dir),
+        ]
+        if vault_dir is not None:
+            cmd.extend(["--vault-dir", str(vault_dir)])
+        proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        rid = [0]
+        self._rpc(proc, rid, "initialize", {
+            "protocolVersion": "2025-11-25",
+            "capabilities": {},
+            "clientInfo": {"name": "unittest", "version": "1"},
+        })
+        return proc, rid
+
+    def _close(self, proc: subprocess.Popen[str]) -> None:
+        if proc.stdin:
+            proc.stdin.close()
+        proc.wait(timeout=5)
+        if proc.stdout:
+            proc.stdout.close()
+        if proc.stderr:
+            proc.stderr.close()
+
+    def _rpc(
+        self,
+        proc: subprocess.Popen[str],
+        rid: list[int],
+        method: str,
+        params: dict | None = None,
+    ) -> dict:
+        assert proc.stdin and proc.stdout
+        rid[0] += 1
+        req: dict = {"jsonrpc": "2.0", "id": rid[0], "method": method}
+        if params is not None:
+            req["params"] = params
+        proc.stdin.write(json.dumps(req, ensure_ascii=False) + "\n")
+        proc.stdin.flush()
+        resp = json.loads(proc.stdout.readline())
+        self.assertNotIn("error", resp, f"RPC error on {method}: {resp}")
+        return resp["result"]
+
+    def _call(
+        self,
+        proc: subprocess.Popen[str],
+        rid: list[int],
+        name: str,
+        args: dict | None = None,
+    ) -> dict:
+        return self._rpc(proc, rid, "tools/call", {"name": name, "arguments": args or {}})
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="vp-oss-test-"))
+        self.data_dir = self.tmp / "data"
+        self.vault_dir = self.tmp / "vault"
+        self.config_dir = self.tmp / "config"
+        self.config_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(SAMPLE_VAULT, self.vault_dir)
+
+        (self.config_dir / "skills" / "tdd-loop").mkdir(parents=True)
+        (self.config_dir / "skills" / "tdd-loop" / "SKILL.md").write_text(
+            "---\nname: tdd-loop\ndescription: Red-green-refactor TDD workflow\n---\n",
+            encoding="utf-8",
+        )
+        for kid, sk in (("kit-frontend", "frontend-studio"), ("kit-backend", "rust-pro")):
+            pdir = self.config_dir / "plugins" / kid
+            (pdir / "skills" / sk).mkdir(parents=True)
+            (pdir / "plugin.json").write_text(
+                json.dumps({"name": kid, "description": f"{kid} bundle", "disabled": True}),
+                encoding="utf-8",
+            )
+            (pdir / "skills" / sk / "SKILL.md").write_text(
+                f"---\nname: {sk}\ndescription: {sk} skill\n---\n",
+                encoding="utf-8",
+            )
+        (self.config_dir / "config.json").write_text(json.dumps({
+            "plugins": {
+                "vaultpulse": {"enabled": True},
+                "context7": {"enabled": False, "installedFrom": {"id": "official/context7"}},
+                "stitch": {"enabled": False},
+            },
+            "userSettings": {"fontSize": 16},
+        }), encoding="utf-8")
+        (self.config_dir / "mcp_config.json").write_text(json.dumps({
+            "mcpServers": {
+                "chrome-devtools": {"command": "npx", "args": ["-y", "chrome-devtools-mcp@latest"]},
+                "custom-user-mcp": {"command": "echo"},
+            }
+        }), encoding="utf-8")
+
+        self.proc, self.rid = self._spawn(self.data_dir, self.config_dir, self.vault_dir)
+
+    def tearDown(self) -> None:
+        self._close(self.proc)
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_visibility_and_entrypoints(self) -> None:
+        tools = self._rpc(self.proc, self.rid, "tools/list")["tools"]
+        model_tools = [
+            t["name"]
+            for t in tools
+            if t.get("_meta", {}).get("ui", {}).get("visibility") != ["app"]
+        ]
+        self.assertEqual(model_tools, ["open_vaultpulse"])
+        open_tool = next(t for t in tools if t["name"] == "open_vaultpulse")
+        eps = {ep["type"]: ep for ep in open_tool["_meta"]["com.google.antigravity/ui"]["entrypoints"]}
+        self.assertIn("aux_pane", eps)
+        self.assertIn("global", eps)
+        self.assertTrue(eps["aux_pane"].get("hideFloatingComposer"))
+
+    def test_standalone_sqlite_mode_without_obsidian(self) -> None:
+        solo_data = self.tmp / "solo-data"
+        proc, rid = self._spawn(solo_data, self.config_dir, vault_dir=None)
+        try:
+            hl = self._call(proc, rid, "vp_health")["structuredContent"]
+            self.assertTrue(hl["ok"])
+            self.assertFalse(hl["obsidian_connected"])
+
+            created = self._call(proc, rid, "vp_create_item", {
+                "kind": "parking",
+                "title": "Standalone task without Obsidian",
+                "category": "前端设计",
+            })["structuredContent"]
+            self.assertIsNone(created["source_note"])
+
+            res = self._call(proc, rid, "vp_create_item", {
+                "kind": "resource",
+                "title": "Tailwind CSS",
+                "category": "UI",
+                "url": "https://tailwindcss.com",
+            })["structuredContent"]
+            self.assertEqual(res["kind"], "resource")
+
+            ov = self._call(proc, rid, "vp_overview")["structuredContent"]
+            self.assertEqual(ov["open_parking"], 1)
+            self.assertEqual(ov["by_kind"]["resource"], 1)
+        finally:
+            self._close(proc)
+
+    def test_bidirectional_parking_lifecycle_and_readonly_guard(self) -> None:
+        pk_md = self.vault_dir / "00-Dashboard/Parking-Lot.md"
+        res_dir = self.vault_dir / "Toolbox/Resources"
+        before_res = {p.name: p.read_text(encoding="utf-8") for p in res_dir.glob("*.md")}
+
+        # Sample vault imports cleanly on cold start
+        open_res = self._call(self.proc, self.rid, "open_vaultpulse")["structuredContent"]
+        self.assertEqual(open_res["overview"]["open_parking"], 4)
+        self.assertGreaterEqual(open_res["overview"]["by_kind"]["resource"], 1)
+        self.assertGreaterEqual(open_res["overview"]["by_kind"]["blacklist"], 1)
+        self.assertGreaterEqual(open_res["overview"]["by_kind"]["pitfall"], 1)
+
+        created = self._call(self.proc, self.rid, "vp_create_item", {
+            "kind": "parking",
+            "title": "Verify bidirectional parking sync",
+            "summary": "Write through to Markdown",
+            "category": "前端设计",
+        })["structuredContent"]
+        num = created["code"].split("-")[1]
+        self.assertIn(f"- [ ] **#{num}**", pk_md.read_text(encoding="utf-8"))
+
+        self._call(self.proc, self.rid, "vp_patch_item", {"id": created["id"], "status": "done"})
+        md_done = pk_md.read_text(encoding="utf-8")
+        self.assertIn(f"- [x] **#{num}**", md_done)
+        self.assertLess(md_done.index("## 已消化归档"), md_done.index(f"**#{num}**"))
+
+        self._call(self.proc, self.rid, "vp_patch_item", {"id": created["id"], "status": "open"})
+        md_open = pk_md.read_text(encoding="utf-8")
+        self.assertIn(f"- [ ] **#{num}**", md_open)
+        self.assertLess(md_open.index(f"**#{num}**"), md_open.index("## 已消化归档"))
+
+        self._call(self.proc, self.rid, "vp_delete_item", {"id": created["id"]})
+        self.assertNotIn(f"**#{num}**", pk_md.read_text(encoding="utf-8"))
+
+        # Knowledge notes remain read-only
+        after_res = {p.name: p.read_text(encoding="utf-8") for p in res_dir.glob("*.md")}
+        self.assertEqual(before_res, after_res)
+
+    def test_input_validation_blocks_xss_and_short_titles(self) -> None:
+        r1 = self._call(self.proc, self.rid, "vp_create_item", {
+            "kind": "parking", "title": "Valid title", "url": "javascript:alert(1)",
+        })
+        self.assertTrue(r1.get("isError"))
+        r2 = self._call(self.proc, self.rid, "vp_create_item", {"kind": "parking", "title": "a"})
+        self.assertTrue(r2.get("isError"))
+
+    def test_dynamic_workbench_discovery_and_mcp_vault(self) -> None:
+        st0 = self._call(self.proc, self.rid, "vp_workbench_state")["structuredContent"]
+        kit_ids = [k["id"] for k in st0["kits"]]
+        self.assertEqual(kit_ids, ["core", "kit-backend", "kit-frontend"])
+        self.assertGreaterEqual(len(st0["recipes"]), 3)
+
+        # Switch to minimal: disables kits, plugins, archives MCP servers cleanly into 0600 mcp_vault.json
+        st_min = self._call(self.proc, self.rid, "vp_apply_mode", {"mode": "minimal"})["structuredContent"]
+        self.assertEqual(st_min["active_mode"], "minimal")
+        cfg = json.loads((self.config_dir / "config.json").read_text(encoding="utf-8"))
+        mcp = json.loads((self.config_dir / "mcp_config.json").read_text(encoding="utf-8"))
+        vault = json.loads((self.config_dir / "mcp_vault.json").read_text(encoding="utf-8"))
+        self.assertEqual(cfg["userSettings"]["fontSize"], 16)
+        self.assertEqual(cfg["plugins"]["context7"]["installedFrom"]["id"], "official/context7")
+        self.assertFalse(cfg["plugins"]["kit-frontend"]["enabled"])
+        self.assertNotIn("chrome-devtools", mcp["mcpServers"])
+        self.assertIn("chrome-devtools", vault["mcpServers"])
+        self.assertEqual((self.config_dir / "mcp_vault.json").stat().st_mode & 0o777, 0o600)
+
+        # Restore chrome-devtools lossless from vault
+        st_mcp = self._call(self.proc, self.rid, "vp_toggle_unit", {
+            "id": "chrome-devtools", "kind": "mcp", "enabled": True,
+        })["structuredContent"]
+        self.assertEqual(st_mcp["active_mode"], "custom")
+        mcp2 = json.loads((self.config_dir / "mcp_config.json").read_text(encoding="utf-8"))
+        self.assertEqual(mcp2["mcpServers"]["chrome-devtools"]["args"], ["-y", "chrome-devtools-mcp@latest"])
+
+        # Protected plugin cannot be disabled
+        err = self._call(self.proc, self.rid, "vp_toggle_unit", {
+            "id": "vaultpulse", "kind": "plugin", "enabled": False,
+        })
+        self.assertTrue(err.get("isError"))
+
+
+if __name__ == "__main__":
+    unittest.main()

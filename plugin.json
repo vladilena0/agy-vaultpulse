@@ -1,0 +1,15 @@
+{
+  "name": "vaultpulse",
+  "displayName": "VaultPulse",
+  "version": "1.0.0",
+  "description": "Studio Ghibli-inspired interactive MCP App workbench for Google Antigravity — 7-bay coastal loop parking courtyard, 3-tier hillside post office, dynamic Skill/Plugin mode switcher, and optional Obsidian bidirectional sync.",
+  "author": "vladilena0",
+  "homepage": "https://github.com/vladilena0/agy-vaultpulse",
+  "mcpServers": "./mcp_config.json",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Open VaultPulse and check my active tasks",
+    "Open VaultPulse Knowledge Deck to attach a reference tool or pitfall",
+    "Switch my Antigravity engineering mode in VaultPulse Workbench"
+  ]
+}
