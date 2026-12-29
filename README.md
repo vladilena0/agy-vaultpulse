@@ -2,7 +2,7 @@
 
 [English](#english) · [简体中文](#简体中文)
 
-> A Studio Ghibli-inspired interactive **MCP App Plugin** for **Google Antigravity** — featuring a 7-bay coastal loop parking courtyard, a 3-tier busy hillside post office, pure native 240 FPS camera-dolly transitions, dynamic Skill/Plugin mode switching, and optional Obsidian bidirectional sync.
+> An interactive **MCP App Plugin** for **Google Antigravity** — capture & dispatch engineering tasks by role, switch Skill/Plugin/MCP workspaces without context bloat, and index local tools/pitfalls with optional Obsidian bidirectional sync.
 
 ### Live Demos
 
@@ -33,16 +33,17 @@
 
 ## English
 
-### Highlights
+### Core Capabilities
 
-- **Zero-Bloat MCP Architecture**: Exposes only **1 model-visible tool** (`open_vaultpulse`) with both `aux_pane` (side panel) and `global` (full-screen sidebar) entrypoints. All CRUD, sync, and workbench tools stay strictly `app`-only over JSON-RPC.
-- **Two Hand-Painted Day/Night Interactive Worlds**:
-  - **7-Bay One-Way Coastal Loop Courtyard**: `01–04` back row + `05–07` front row (all parallel-aligned), open left stone exit archway for departing tasks, right hillside waiting queue (`8–10`) outside the animated barrier arm, and a clickable `+N` roadside wooden sign (`11+`) that spreads all waiting vehicles.
-  - **3-Tier Busy Hillside Post Office**: `01–06` carved oak cubbies with an animated brass mail slot, a **dual-layer handwoven wicker mail basket** (`7–10`) where hovered letters slide upward with a warm golden rim glow, and a **skewed desk envelope stack** (`11+`) that fans out across the table on click.
-- **Native 240 FPS Motion (Zero Animation Libraries)**: Single persistent 16:9 canvas with WAAPI FLIP camera-dolly zoom between narrow sidebar and full-screen, native View Transitions API cross-dissolve between worlds, and seamless warm-paper watercolor feathering in narrow side-pane mode.
-- **4-Role Visual Task Division**: Every task automatically maps (by category or keywords, or explicit picker) to **Frontend Design / Backend Infra / Learning & Study / Urgent Fix**, represented directly by 4 distinct miniature vehicles or 4 wax-sealed envelopes.
-- **Dynamic Antigravity Workbench**: Auto-discovers your installed global skills (`~/.gemini/config/skills/`), plugin skill bundles, plugins, and MCP servers. Supports 1-click single-skill invocation (zero redundant context), `.agents/skills.json` snippet export, and lossless MCP hibernation via `mcp_vault.json` (`0600`).
-- **Standalone SQLite + Optional Obsidian Sync**: Works immediately out of the box with local SQLite — no Obsidian required. Optionally link any Obsidian vault for atomic bidirectional task sync and read-only Knowledge Deck indexing.
+- **Task Capture & 4-Role Engineering Dispatch**: Park ad-hoc ideas, bugs, and follow-ups without derailing your current chat. Tasks automatically categorize (or let you pick) into **Frontend / Backend / Learning / Urgent**, dispatch directly into the active Antigravity conversation in 1 click, and archive cleanly once finished.
+- **Dynamic Antigravity Workbench (Skill, Plugin & MCP Governance)**:
+  - Auto-discovers your installed global skills (`~/.gemini/config/skills/`), plugin skill bundles, plugins, and MCP servers.
+  - Switch engineering presets (e.g., Minimal / Frontend / Backend / Fullstack) in 1 click, invoke or attach **a single skill** without loading redundant instructions, export `.agents/skills.json` snippets, and losslessly hibernate unused MCP servers into `mcp_vault.json` (`0600`).
+- **Local Knowledge Deck + Optional Obsidian Bidirectional Sync**:
+  - Works out of the box with local SQLite (zero setup) to organize reusable **Tools (`resource`)**, **Blacklist Warnings (`blacklist`)**, and **Engineering Pitfalls (`pitfall`)**, attaching any card directly into the Antigravity composer.
+  - Optionally link any Obsidian vault: active tasks sync **atomically bidirectionally** with Markdown, while Knowledge Deck reference notes stay strictly **read-only** so your original notes are never altered.
+- **Zero-Bloat MCP App Architecture**: Exposes only **1 model-visible tool** (`open_vaultpulse`) with both `aux_pane` (conversation side panel) and `global` (left-sidebar full view) entrypoints; all CRUD, sync, and workbench operations run strictly as `app`-only JSON-RPC calls. Zero external Python or Node runtime dependencies.
+- **Visual Interface Layer**: Includes two switchable hand-painted day/night interactive themes (**Coastal Courtyard** with 7 bays + waiting queue, and **Hillside Post Office** with 6 cubbies + wicker basket + desk stack) with native WAAPI camera-dolly transitions between side-pane and full-screen layouts.
 
 <p align="center">
   <img src="docs/assets/narrow-courtyard.webp" alt="Narrow Sidebar Seamless Courtyard" width="32%" />
@@ -139,16 +140,17 @@ Architecture deep-dive: [`docs/architecture.md`](docs/architecture.md).
 
 ## 简体中文
 
-### 核心特性
+### 核心功能
 
-- **零上下文膨胀 MCP App 架构**：仅向模型暴露 **1 个工具**（`open_vaultpulse`），同时支持对话右侧栏（`aux_pane`）与左侧全屏导航栏（`global`）双入口；全部增删改查、同步与工坊操作均标记为 `app` 专用。
-- **两套同世界观吉卜力手绘日/夜动态场景**：
-  - **单向双车道 7 车位海湾庭院**：上排 `01–04` + 下排 `05–07` 全平行停放；场内任务完成/发车直接沿中央通道从左下石拱独立出口驶离；满 `7` 辆后第 `8–10` 辆在右侧山坡门外顺坡排队，第 `11+` 辆收进 `+N 候车` 木牌点击平铺展开。
-  - **三层满载山坡木质邮局**：中央 `01–06` 雕木分拣柜配顶部黄铜开合投递口；满 `6` 封后第 `7–10` 封自动进入右桌**双层藤编信封框**（悬停单封信件向上抽起并泛暖金轮廓光）；第 `11+` 封在左桌错落堆成**忙碌信封堆**（火漆计数章 `+N`），点击平滑平铺桌面。
-- **纯原生 240 FPS 动效（0 第三方动画库）**：宽屏与窄侧栏共用同一常驻 16:9 画布，拖宽/收起时由原生 WAAPI FLIP 驱动 `340ms` 摄影机推拉镜头；车场与邮局切换采用原生 View Transitions API 柔和溶切；窄侧栏底部通过暖纸水彩羽化无缝融入米纸任务卡。
-- **4 类视觉分工体系**：任务按分类或关键词（或在 `+` 弹窗手动选择）自动映射为 **前端设计 / 后端基建 / 学习研读 / 紧急抢修**，直接以 4 款手绘车辆 / 4 款火漆信封呈现。
-- **动态工坊（Workbench）**：自动发现你本机安装的全局 Skill、含 `skills/` 的插件包、普通插件与 MCP 服务；支持零冗余单挑单个 Skill（`单唤 / 附入 / 复制 .agents/skills.json`），休眠 MCP 自动安全归档进 `mcp_vault.json`（`0600` 权限）。
-- **纯 SQLite 开箱即用 + 可选 Obsidian 同步**：不装 Obsidian 也能直接用；配置 `settings.json` 即可接入任意 Obsidian 笔记库（停车位双向原子同步，知识库严格单向只读保护原文）。
+- **任务停放与 4 角色工程派单**：在对话中途随时记下突发想法、Bug 或支线待办而不打断主线；任务自动按类别/关键词（或手动图标选择）归入 **前端设计 / 后端基建 / 学习研读 / 紧急抢修**，支持一键派发给当前对话执行，完成后归档清理。
+- **动态工坊（Skill / 插件 / MCP 统一治理）**：
+  - 自动扫描本机已安装的全局 Skill、插件内置技能包、插件与 MCP 服务。
+  - 支持一键切换自定义工程模式（如极简 / 前端 / 后端 / 全栈）、**零冗余单挑单个 Skill**（避免无关规则污染上下文）、导出 `.agents/skills.json` 片段，以及将闲置 MCP 无损休眠至 `mcp_vault.json`（`0600` 权限）。
+- **本地知识库 + 可选 Obsidian 双向同步**：
+  - 默认纯本地 SQLite 零配置开箱即用，统一管理 **工具军火库 / 避雷红线 / 踩坑记录**，点回形针即可将卡片直接附入当前 Antigravity 对话输入框。
+  - 按需配置 `settings.json` 接入任意 Obsidian 笔记库：待办任务与 Markdown **原子双向同步**，知识库参考笔记严格 **单向只读** 以防误改原文。
+- **零上下文膨胀 MCP App 架构**：仅向模型暴露 **1 个工具**（`open_vaultpulse`），同时提供对话右侧栏（`aux_pane`）与左侧全屏导航栏（`global`）双入口；全部读写与工坊管理均走 `app` 专用通道，运行时零 Python/Node 外部依赖。
+- **可视化交互主题**：内置可切换的日/夜手绘双场景界面（海湾 7 车位单向庭院 / 山坡 3 层木质邮局），支持满载溢出的排队/摊平查看，以及侧栏与全屏间的平滑过渡。
 
 ### 快速安装（Google Antigravity 插件）
 
