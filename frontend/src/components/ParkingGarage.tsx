@@ -5,23 +5,23 @@ import {
   Loader2,
   Paperclip,
   Plus,
-  RotateCcw,
-  SendHorizontal,
   X,
 } from "lucide-react";
 import type { VaultItem } from "../api/schema";
 import type { DispatchJob } from "../state/dispatchMachine";
 import { useCameraDolly } from "../state/useCameraDolly";
+import { useSafeTimers } from "../state/useSafeTimers";
 import {
   COURTYARD_QUEUE_SLOTS,
-  CatAttendantBadge,
   GHIBLI_ASSETS,
   GHIBLI_WIDE_BAYS,
   GhibliVehicleSprite,
   VEHICLE_WIDE_WIDTH_PCT,
   inferVehicleRole,
   shortPlateTitle,
+  slotNumber,
 } from "./PixelVehicles";
+import { StageDockAndArchive } from "./StageDockAndArchive";
 
 interface ParkingGarageProps {
   items: VaultItem[];
@@ -45,11 +45,6 @@ interface ParkingGarageProps {
   onResumePolling: () => void;
   onDismissJob: () => void;
   onRetry: () => void;
-}
-
-function slotNumber(code: string): string {
-  const m = code.match(/(\d+)$/);
-  return m ? m[1].padStart(2, "0") : code;
 }
 
 /** 16:9 单向双车道庭院夜间萤火虫坐标 */
@@ -92,8 +87,7 @@ export function ParkingGarage({
   onRetry,
 }: ParkingGarageProps) {
   const { isWide, canvasRef } = useCameraDolly();
-  const [draft, setDraft] = useState("");
-  const [submittingDraft, setSubmittingDraft] = useState(false);
+  const { schedule, wait } = useSafeTimers();
   const [completingIds, setCompletingIds] = useState<Set<string>>(() => new Set());
   const [exitingIds, setExitingIds] = useState<Set<string>>(() => new Set());
   const [dispatchingId, setDispatchingId] = useState<string | null>(null);
@@ -101,7 +95,6 @@ export function ParkingGarage({
   const [queueSpreadOpen, setQueueSpreadOpen] = useState(false);
   const [archivedOpen, setArchivedOpen] = useState(false);
   const [localGateOpen, setLocalGateOpen] = useState(false);
-  const [elapsedSec, setElapsedSec] = useState(0);
 
   const isNight = theme === "dark";
   const parkedItems = items.filter((x) => x.status !== "done");
@@ -131,19 +124,6 @@ export function ParkingGarage({
     if (overflowItems.length === 0 && queueSpreadOpen) setQueueSpreadOpen(false);
   }, [overflowItems.length, queueSpreadOpen]);
 
-  useEffect(() => {
-    if (!dispatchJob || dispatchJob.phase !== "processing") {
-      setElapsedSec(0);
-      return;
-    }
-    const tick = () => {
-      setElapsedSec(Math.max(0, Math.floor((Date.now() - dispatchJob.startedAt) / 1000)));
-    };
-    tick();
-    const id = window.setInterval(tick, 1000);
-    return () => window.clearInterval(id);
-  }, [dispatchJob]);
-
   const handleCompleteWithMotion = async (item: VaultItem) => {
     // 若门外有候车排队，场内驶离同步抬起入口道闸迎接 1 号候车补位
     if (overflowItems.length > 0) setLocalGateOpen(true);
@@ -156,7 +136,7 @@ export function ParkingGarage({
         return next;
       });
       setExitingIds((prev) => new Set(prev).add(item.id));
-      await new Promise((r) => window.setTimeout(r, 420));
+      await wait(420);
     } catch {
       setCompletingIds((prev) => {
         const next = new Set(prev);
@@ -172,7 +152,7 @@ export function ParkingGarage({
         return next;
       });
       setActiveVehicleId((cur) => (cur === item.id ? null : cur));
-      window.setTimeout(() => setLocalGateOpen(false), 380);
+      schedule(() => setLocalGateOpen(false), 380);
     }
   };
 
@@ -180,24 +160,9 @@ export function ParkingGarage({
     setDispatchingId(item.id);
     try {
       await onDispatchItem(item);
-      await new Promise((r) => window.setTimeout(r, 260));
+      await wait(260);
     } finally {
       setDispatchingId(null);
-    }
-  };
-
-  const handleDockSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const text = draft.trim();
-    if (!text || submittingDraft) return;
-    setSubmittingDraft(true);
-    setDraft("");
-    try {
-      await onManagerSubmit(text);
-    } catch {
-      setDraft(text);
-    } finally {
-      setSubmittingDraft(false);
     }
   };
 
@@ -708,163 +673,24 @@ export function ParkingGarage({
         </div>
       )}
 
-      {isWide && archivedItems.length > 0 && (
-        <button
-          type="button"
-          onClick={() => setArchivedOpen((v) => !v)}
-          aria-expanded={archivedOpen}
-          aria-label="已驶离档案"
-          className="gh-archive-fab gh-archive-fab-wide gh-fab-enter"
-          data-active={archivedOpen}
-        >
-          <Archive className="w-3.5 h-3.5" />
-          <span className="font-tabular">{archivedItems.length}</span>
-        </button>
-      )}
-
-      <div className="gh-dock-wrap">
-        {dispatchJob && dispatchJob.phase !== "idle" && (
-          <div className="gh-dispatch-banner" role="status" aria-live="polite" data-phase={dispatchJob.phase}>
-            <div className="flex items-center gap-2 min-w-0">
-              {(dispatchJob.phase === "submitting" ||
-                dispatchJob.phase === "processing" ||
-                dispatchJob.phase === "arriving") && (
-                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0 text-[var(--pg-gate-yellow)]" />
-              )}
-              <span className="truncate">
-                {dispatchJob.phase === "submitting" && "正在派单…"}
-                {dispatchJob.phase === "processing" && `猫咪整理泊车中 · ${elapsedSec}s`}
-                {dispatchJob.phase === "arriving" && `抬杆放行，${dispatchJob.arrivedCode ?? "新车"} 入库中`}
-                {dispatchJob.phase === "parked" && `已入库 ${dispatchJob.arrivedCode ?? ""}`}
-                {dispatchJob.phase === "timeout" && "等待超时，保留原内容"}
-                {dispatchJob.phase === "error" && (dispatchJob.error || "派单失败")}
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              {dispatchJob.phase === "processing" && (
-                <button
-                  type="button"
-                  onClick={() => void onForceDirectInsert()}
-                  className="gh-banner-btn gh-banner-btn-accent"
-                >
-                  直接入库
-                </button>
-              )}
-              {dispatchJob.phase === "timeout" && (
-                <>
-                  <button type="button" onClick={onResumePolling} className="gh-banner-btn">
-                    继续等
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void onForceDirectInsert()}
-                    className="gh-banner-btn gh-banner-btn-accent"
-                  >
-                    直接入库
-                  </button>
-                </>
-              )}
-              {dispatchJob.phase === "error" && (
-                <button type="button" onClick={onDismissJob} className="gh-banner-btn" aria-label="关闭提示">
-                  <X className="w-3 h-3" />
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
-        <form onSubmit={handleDockSubmit} className="gh-dock-pill">
-          <CatAttendantBadge
-            active={canMessage}
-            busy={
-              submittingDraft ||
-              dispatchJob?.phase === "processing" ||
-              dispatchJob?.phase === "submitting"
-            }
-          />
-          <label htmlFor="pg-manager-input" className="sr-only">
-            跟猫咪管理员说个想法
-          </label>
-          <input
-            id="pg-manager-input"
-            name="managerDraft"
-            type="text"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            placeholder="跟猫咪管理员说个想法…"
-            className="gh-dock-input"
-            autoComplete="off"
-          />
-          <button
-            type="submit"
-            disabled={!draft.trim() || submittingDraft}
-            aria-label="发送"
-            className="gh-dock-send"
-          >
-            {submittingDraft ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <SendHorizontal className="w-4 h-4" />
-            )}
-          </button>
-        </form>
-      </div>
-
-      {archivedOpen && archivedItems.length > 0 && (
-        <div className="gh-archive-popover" role="region" aria-label="已驶离档案">
-          <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-[var(--pg-border)]">
-            <span className="text-[12.5px] font-semibold text-[var(--pg-ink)]">
-              已驶离 · <span className="font-tabular">{archivedItems.length}</span>
-            </span>
-            <button
-              type="button"
-              onClick={() => setArchivedOpen(false)}
-              aria-label="关闭归档"
-              className="pg-icon-btn w-6 h-6"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-          <div className="max-h-[220px] overflow-y-auto p-2 space-y-1.5">
-            {archivedItems.map((item) => {
-              const role = inferVehicleRole(item);
-              return (
-                <div key={item.id} className="gh-archived-item">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setArchivedOpen(false);
-                      onOpenDetail(item);
-                    }}
-                    className="flex items-center gap-2.5 min-w-0 flex-1 text-left bg-transparent border-0 p-0 cursor-pointer"
-                  >
-                    <GhibliVehicleSprite
-                      role={role}
-                      night={isNight}
-                      className="w-[34px] h-auto shrink-0 opacity-75"
-                    />
-                    <span className="font-tabular text-[11px] text-[var(--pg-muted)] shrink-0">
-                      {slotNumber(item.code)}
-                    </span>
-                    <span className="text-[12.5px] text-[var(--pg-muted)] line-through truncate">
-                      {item.title}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={mutatingIds.has(item.id)}
-                    onClick={() => void onReopenItem(item)}
-                    aria-label={`重新泊入 ${item.title}`}
-                    className="pg-icon-btn pg-icon-btn-framed w-7 h-7 shrink-0"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
+      <StageDockAndArchive
+        scene="garage"
+        isWide={isWide}
+        isNight={isNight}
+        canMessage={canMessage}
+        dispatchJob={dispatchJob}
+        archivedItems={archivedItems}
+        archivedOpen={archivedOpen}
+        mutatingIds={mutatingIds}
+        onToggleArchive={() => setArchivedOpen((v) => !v)}
+        onCloseArchive={() => setArchivedOpen(false)}
+        onOpenDetail={onOpenDetail}
+        onReopenItem={onReopenItem}
+        onManagerSubmit={onManagerSubmit}
+        onForceDirectInsert={onForceDirectInsert}
+        onResumePolling={onResumePolling}
+        onDismissJob={onDismissJob}
+      />
     </div>
   );
 }

@@ -26,5 +26,6 @@ jobs:
         working-directory: frontend
         run: |
           npm install
+          npm test
           npm run build:plugin
           test -s ../scripts/app.html

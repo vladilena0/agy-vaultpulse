@@ -14,14 +14,14 @@ def _strip_css_comments(css: str) -> str:
     return re.sub(r"/\*[\s\S]*?\*/", "", css)
 
 
-def _check_css_text(css: str) -> list[str]:
+def _check_css_text(css: str, *, check_color_scheme: bool = True) -> list[str]:
     clean = _strip_css_comments(css)
     errs: list[str] = []
     if re.search(r"transition\s*:\s*all\b", clean):
         errs.append("FragileTransition: forbidden `transition: all`")
     for m in re.finditer(r"grid-template-columns\s*:\s*repeat\(\s*([5-9]|\d{2,})\s*,\s*minmax\(\s*0\b", clean):
         errs.append(f"FragileFixedGrid: fixed repeat({m.group(1)}, minmax(0, ...)) overflows in narrow sidebars")
-    if '[data-theme="dark"]' in clean:
+    if check_color_scheme and '[data-theme="dark"]' in clean:
         if not (re.search(r"color-scheme\s*:\s*light\b", clean) and re.search(r"color-scheme\s*:\s*dark\b", clean)):
             errs.append("MissingColorScheme: explicit light/dark color-scheme required")
     return errs
@@ -38,9 +38,14 @@ class UiGateTest(unittest.TestCase):
         self.assertTrue(any("FragileTransition" in e for e in errs))
 
     def test_frontend_css_passes_static_gate(self) -> None:
+        combined: list[str] = []
         for css_path in sorted(SRC_DIR.rglob("*.css")):
-            errs = _check_css_text(css_path.read_text(encoding="utf-8", errors="ignore"))
+            txt = css_path.read_text(encoding="utf-8", errors="ignore")
+            combined.append(txt)
+            errs = _check_css_text(txt, check_color_scheme=False)
             self.assertEqual(errs, [], f"{css_path.name}: {errs}")
+        all_errs = _check_css_text("\n".join(combined), check_color_scheme=True)
+        self.assertEqual(all_errs, [], f"combined CSS: {all_errs}")
 
     def test_prebuilt_mcp_app_html_csp_and_size(self) -> None:
         self.assertTrue(APP_HTML.exists(), "scripts/app.html must exist")

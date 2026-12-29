@@ -1,0 +1,347 @@
+/* 精准悬停时，手绘车辆与火漆信封轻盈微浮 */
+@media (hover: hover) and (pointer: fine) {
+  .gh-vehicle-slot:hover .gh-vehicle-hit {
+    transform: translate(3px, -2px) scale(1.035);
+  }
+
+  .po-cubby-slot-filled:hover .po-envelope-hit {
+    transform: translateY(-4px) rotate(-1.2deg) scale(1.04);
+  }
+}
+
+/* 原生 <dialog> 顶层过渡 */
+dialog.pg-dialog {
+  padding: 0;
+  border: 1.5px solid var(--pg-border-strong);
+  border-radius: 16px;
+  background-color: var(--pg-surface);
+  color: var(--pg-ink);
+  width: min(460px, calc(100vw - 28px));
+  max-height: calc(100dvh - 28px);
+  margin: auto;
+  box-shadow: 0 20px 52px rgba(24, 20, 14, 0.28);
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 210ms;
+  transition-timing-function: var(--ease-out);
+  transition-behavior: allow-discrete;
+}
+
+dialog.pg-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.pg-dialog::backdrop {
+  background-color: rgba(18, 15, 11, 0);
+  backdrop-filter: blur(0px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+  transition-property: background-color, backdrop-filter, display, overlay;
+  transition-duration: 210ms;
+  transition-timing-function: var(--ease-out);
+  transition-behavior: allow-discrete;
+}
+
+dialog.pg-dialog[open] {
+  opacity: 1;
+}
+
+dialog.pg-dialog[open]::backdrop {
+  background-color: rgba(18, 15, 11, 0.42);
+  backdrop-filter: blur(2px);
+}
+
+/* 纯合成层吉卜力等距行驶、灯笼呼吸与萤火虫微光动画 */
+@keyframes gh-drive-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate(68px, 44px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) translate(0, 0) scale(1);
+  }
+}
+
+@keyframes gh-drive-out {
+  35% {
+    opacity: 1;
+    transform: translate(-50%, -50%) translate(42px, 26px) scale(1.02);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate(118px, 84px) scale(0.92);
+  }
+}
+
+/* 单向环路：完成/发车沿中央通道向左下方石拱门独立出口驶离，绝不与右侧候车冲突 */
+@keyframes gh-drive-out-left {
+  32% {
+    opacity: 1;
+    transform: translate(-50%, -50%) translate(-48px, 20px) scale(1.02);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate(-156px, 74px) scale(0.92);
+  }
+}
+
+@keyframes vp-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes vp-spread-fly {
+  from {
+    opacity: 0;
+    transform: translateY(24px) scale(0.86) rotate(-4deg);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes gh-lantern-breathe {
+  0%, 100% {
+    transform: translate(-50%, -50%) scale(0.96);
+  }
+  50% {
+    transform: translate(-50%, -50%) scale(1.08);
+  }
+}
+
+@keyframes gh-firefly-float {
+  0%, 100% {
+    opacity: 0.15;
+    transform: translate(0, 0) scale(0.8);
+  }
+  50% {
+    opacity: 0.92;
+    transform: translate(5px, -8px) scale(1.15);
+  }
+}
+
+@keyframes gh-cat-nod {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  30% {
+    transform: rotate(-8deg) scale(1.06);
+  }
+  65% {
+    transform: rotate(6deg) scale(1.04);
+  }
+}
+
+@keyframes gh-ignition-prep {
+  0%, 100% {
+    transform: translate(-50%, -50%) translate(0, 0) scale(1);
+  }
+  50% {
+    transform: translate(-50%, -50%) translate(4px, 2px) scale(1.02);
+  }
+}
+
+@keyframes gh-plate-confirm {
+  0% {
+    transform: translate(-50%, -50%) scale(0.92);
+    opacity: 0.4;
+  }
+  60% {
+    transform: translate(-50%, -50%) scale(1.08);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes po-envelope-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-34px) rotate(-4deg) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) rotate(0deg) scale(1);
+  }
+}
+
+@keyframes po-envelope-deliver {
+  30% {
+    opacity: 1;
+    transform: translateY(-8px) rotate(3deg) scale(1.03);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(42px, -48px) rotate(10deg) scale(0.9);
+  }
+}
+
+@keyframes po-envelope-stamping {
+  0%, 100% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(0.95) rotate(-1.5deg);
+  }
+}
+
+@keyframes gh-tray-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes gh-fab-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* 原生 View Transitions API：车场 ↔ 邮局切换时顶栏与底栏不动，背景世界 280ms 柔和溶切 */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 280ms;
+  animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+::view-transition-group(vp-topbar),
+::view-transition-group(vp-dock) {
+  animation-duration: 240ms;
+  animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .gh-tray-enter {
+    animation: gh-tray-rise 240ms var(--ease-drawer) both;
+  }
+
+  .gh-tray-row-enter {
+    animation: gh-tray-rise 260ms var(--ease-drawer) both;
+  }
+
+  .gh-fab-enter {
+    animation: gh-fab-pop 220ms var(--ease-drawer) both;
+  }
+  dialog.pg-dialog {
+    transform: scale(0.96) translateY(6px);
+  }
+
+  dialog.pg-dialog[open] {
+    transform: scale(1) translateY(0);
+  }
+
+  .gh-drive-in {
+    animation: gh-drive-in 440ms var(--ease-out) both;
+  }
+
+  .gh-drive-out {
+    animation: gh-drive-out 420ms var(--ease-out) forwards;
+  }
+
+  .gh-drive-out-left {
+    animation: gh-drive-out-left 440ms var(--ease-out) forwards;
+  }
+
+  .gh-dispatch-nudge-left {
+    transform: translate(-50%, -50%) translate(-26px, 12px) scale(1.04);
+  }
+
+  .gh-ignition-prep {
+    animation: gh-ignition-prep 240ms var(--ease-out) infinite;
+  }
+
+  .gh-plate-confirm {
+    animation: gh-plate-confirm 340ms var(--ease-out) both;
+  }
+
+  .po-envelope-drop {
+    animation: po-envelope-drop 420ms var(--ease-out) both;
+  }
+
+  .po-envelope-deliver {
+    animation: po-envelope-deliver 420ms var(--ease-out) forwards;
+  }
+
+  .po-envelope-dispatch {
+    transform: translateY(-6px) rotate(2deg) scale(1.03);
+  }
+
+  .po-envelope-stamping {
+    animation: po-envelope-stamping 220ms var(--ease-out) both;
+  }
+
+  .gh-dispatch-nudge {
+    transform: translate(-50%, -50%) translate(26px, 16px) scale(1.04);
+  }
+
+  .gh-lantern-glow {
+    animation: gh-lantern-breathe 3.6s ease-in-out infinite;
+  }
+
+  .gh-firefly {
+    animation: gh-firefly-float 4.8s ease-in-out infinite;
+  }
+
+  .gh-cat-bounce {
+    animation: gh-cat-nod 680ms var(--ease-out) infinite;
+  }
+
+  @starting-style {
+    dialog.pg-dialog[open] {
+      opacity: 0;
+      transform: scale(0.96) translateY(6px);
+    }
+
+    dialog.pg-dialog[open]::backdrop {
+      background-color: rgba(18, 15, 11, 0);
+      backdrop-filter: blur(0px);
+    }
+
+    .pg-sheet {
+      opacity: 0;
+      transform: translateX(20px);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.pg-dialog,
+  dialog.pg-dialog::backdrop,
+  .pg-sheet,
+  .gh-barrier-arm,
+  .gh-bg-night {
+    transition-duration: 90ms;
+  }
+
+  .gh-drive-in,
+  .gh-drive-out,
+  .gh-drive-out-left,
+  .vp-spread-card,
+  .gh-ignition-prep,
+  .gh-plate-confirm,
+  .gh-tray-enter,
+  .gh-tray-row-enter,
+  .gh-fab-enter,
+  .po-envelope-drop,
+  .po-envelope-deliver,
+  .po-envelope-stamping,
+  .gh-lantern-glow,
+  .gh-firefly,
+  .gh-cat-bounce {
+    animation: none;
+  }
+}

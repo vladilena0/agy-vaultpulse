@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, ExternalLink, HelpCircle, Paperclip, Plus, Search, X } from "lucide-react";
 import type { HealthResponse, ItemKind, VaultItem } from "../api/schema";
+import { useSafeTimers } from "../state/useSafeTimers";
 
 interface KnowledgeDeckProps {
   kind: Exclude<ItemKind, "parking">;
@@ -63,6 +64,7 @@ export function KnowledgeDeck({
   const [selectedCat, setSelectedCat] = useState<string>("全部");
   const [guideOpen, setGuideOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const { schedule } = useSafeTimers();
   const guideDialogRef = useRef<HTMLDialogElement | null>(null);
 
   useEffect(() => {
@@ -95,7 +97,7 @@ export function KnowledgeDeck({
       await navigator.clipboard.writeText(OBSIDIAN_SETTINGS_SNIPPET);
       setCopied(true);
       onNotify("已复制 Obsidian 同步配置模板");
-      window.setTimeout(() => setCopied(false), 1800);
+      schedule(() => setCopied(false), 1800);
     } catch {
       onNotify("剪贴板不可用，请手动复制");
     }

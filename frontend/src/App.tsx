@@ -38,6 +38,7 @@ import { ParkingGarage } from "./components/ParkingGarage";
 import { PostOfficeStage } from "./components/PostOfficeStage";
 import { VEHICLE_META, inferVehicleRole } from "./components/PixelVehicles";
 import { WorkbenchDeck } from "./components/WorkbenchDeck";
+import { useSafeTimers } from "./state/useSafeTimers";
 import {
   POLL_TIMEOUT_MS,
   TIMING_GATE_CLOSE_MS,
@@ -50,6 +51,11 @@ import {
 } from "./state/dispatchMachine";
 
 type KnowledgeKind = Exclude<ItemKind, "parking">;
+
+interface ToastState {
+  text: string;
+  action?: { label: string; onClick: () => void };
+}
 
 const SCENE_STORAGE_KEY = "vaultpulse:sceneTheme";
 const COLOR_STORAGE_KEY = "vaultpulse:colorTheme";
@@ -106,7 +112,9 @@ export function App() {
   const [toolsExpanded, setToolsExpanded] = useState(false);
   const [activeItem, setActiveItem] = useState<VaultItem | null>(null);
   const toolsWrapRef = useRef<HTMLDivElement | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastState | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const { schedule, clearTimer } = useSafeTimers();
   const [recentlyParkedIds, setRecentlyParkedIds] = useState<Set<string>>(() => new Set());
   const [gateOpen, setGateOpen] = useState(false);
   const [dispatchJob, dispatch] = useReducer(dispatchReducer, null);
@@ -213,6 +221,39 @@ export function App() {
       if (e.key === "Escape") {
         if (activeItem) setActiveItem(null);
         else if (toolsExpanded) setToolsExpanded(false);
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey || activeItem || createOpen) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === "1") {
+        setMainView("parking");
+        setSearchQuery("");
+        setToolsExpanded(false);
+      } else if (e.key === "2") {
+        setMainView("workbench");
+        setSearchQuery("");
+        setToolsExpanded(false);
+      } else if (e.key === "3") {
+        setMainView("knowledge");
+        setSearchQuery("");
+        setToolsExpanded(false);
+      } else if (e.key === "/") {
+        const input = document.querySelector<HTMLInputElement>(
+          'main input[type="search"], main input[type="text"]',
+        );
+        if (input) {
+          e.preventDefault();
+          input.focus();
+        }
       }
     };
     const onPointerDown = (e: MouseEvent) => {
@@ -230,7 +271,7 @@ export function App() {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("mousedown", onPointerDown);
     };
-  }, [activeItem, toolsExpanded]);
+  }, [activeItem, createOpen, toolsExpanded]);
 
   useEffect(() => {
     return () => {
@@ -239,12 +280,18 @@ export function App() {
     };
   }, [clearPollTimer, clearStageTimers]);
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    window.setTimeout(() => {
-      setToast((cur) => (cur === msg ? null : cur));
-    }, 2200);
-  }, []);
+  const showToast = useCallback(
+    (msg: string, action?: { label: string; onClick: () => void }) => {
+      clearTimer(toastTimerRef.current);
+      setToast({ text: msg, action });
+      const ttl = action ? 4500 : 2200;
+      toastTimerRef.current = schedule(() => {
+        toastTimerRef.current = null;
+        setToast(null);
+      }, ttl);
+    },
+    [clearTimer, schedule],
+  );
 
   /**
    * 统一编排「后端真实落盘后」的入库/入格时序：
@@ -453,15 +500,38 @@ export function App() {
   };
 
   const handleDeleteDetail = async (id: string) => {
+    const snapshot = activeItem?.id === id ? activeItem : items.find((x) => x.id === id) ?? null;
     await removeItem(id);
     setActiveItem(null);
-    showToast("已删除");
+    if (snapshot) {
+      showToast(`已删除 ${snapshot.code}`, {
+        label: "撤销",
+        onClick: () => {
+          void createItem({
+            kind: snapshot.kind,
+            title: snapshot.title,
+            summary: snapshot.summary,
+            category: snapshot.category,
+            priority: snapshot.priority,
+            status: snapshot.status,
+            url: snapshot.url ?? "",
+          }).then(() => showToast(`已恢复 ${snapshot.title}`)).catch(() => showToast("恢复失败"));
+        },
+      });
+    } else {
+      showToast("已删除");
+    }
   };
 
   const handleComplete = async (item: VaultItem) => {
     const updated = await toggleStatus(item);
     if (activeItem?.id === updated.id) setActiveItem(updated);
-    showToast(isPost ? `${updated.code} 已寄出` : `${updated.code} 已驶离`);
+    showToast(isPost ? `${updated.code} 已寄出` : `${updated.code} 已驶离`, {
+      label: "撤销",
+      onClick: () => {
+        void handleReopen(updated).catch(() => showToast("撤销失败"));
+      },
+    });
   };
 
   const handleReopen = async (item: VaultItem) => {
@@ -469,7 +539,7 @@ export function App() {
     if (activeItem?.id === updated.id) setActiveItem(updated);
     setGateOpen(true);
     setRecentlyParkedIds((prev) => new Set(prev).add(updated.id));
-    window.setTimeout(() => {
+    schedule(() => {
       setGateOpen(false);
       setRecentlyParkedIds((prev) => {
         const next = new Set(prev);
@@ -838,7 +908,21 @@ export function App() {
 
       {toast && (
         <div role="status" aria-live="polite" className="pg-toast">
-          {toast}
+          <span>{toast.text}</span>
+          {toast.action && (
+            <button
+              type="button"
+              onClick={() => {
+                const act = toast.action;
+                clearTimer(toastTimerRef.current);
+                setToast(null);
+                act?.onClick();
+              }}
+              className="pg-toast-undo"
+            >
+              {toast.action.label}
+            </button>
+          )}
         </div>
       )}
     </div>
