@@ -294,6 +294,38 @@ class VaultPulseServerE2ETest(unittest.TestCase):
         finally:
             self._close(proc)
 
+    def test_ui_prefs_persist_across_restarts(self) -> None:
+        pref_data = self.tmp / "prefs-data"
+        proc1, rid1 = self._spawn(pref_data, self.config_dir, vault_dir=None)
+        try:
+            hl0 = self._call(proc1, rid1, "vp_health")["structuredContent"]
+            self.assertEqual(hl0["scene_theme"], "garage")
+            self.assertEqual(hl0["color_theme"], "")
+
+            saved = self._call(proc1, rid1, "vp_set_prefs", {
+                "scene_theme": "postoffice",
+                "color_theme": "dark",
+            })["structuredContent"]
+            self.assertEqual(saved["scene_theme"], "postoffice")
+            self.assertEqual(saved["color_theme"], "dark")
+
+            bad = self._call(proc1, rid1, "vp_set_prefs", {"scene_theme": "invalid"})
+            self.assertTrue(bad.get("isError"))
+        finally:
+            self._close(proc1)
+
+        # 模拟关闭重开 MCP App / 新进程启动：验证从 SQLite 稳定回读已选主题
+        proc2, rid2 = self._spawn(pref_data, self.config_dir, vault_dir=None)
+        try:
+            hl1 = self._call(proc2, rid2, "vp_health")["structuredContent"]
+            self.assertEqual(hl1["scene_theme"], "postoffice")
+            self.assertEqual(hl1["color_theme"], "dark")
+            op1 = self._call(proc2, rid2, "open_vaultpulse")["structuredContent"]
+            self.assertEqual(op1["scene_theme"], "postoffice")
+            self.assertEqual(op1["color_theme"], "dark")
+        finally:
+            self._close(proc2)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -8,6 +8,7 @@ import {
   ItemPatchSchema,
   OverviewResponseSchema,
   SeedSyncResponseSchema,
+  UiPrefsResponseSchema,
   VaultItemSchema,
   WorkbenchStateSchema,
   type BatchAction,
@@ -208,6 +209,16 @@ export const vaultApi = {
     return requestJson("/api/workbench/toggle", WorkbenchStateSchema, {
       method: "POST",
       body: JSON.stringify({ id, kind, enabled }),
+    });
+  },
+
+  setPrefs(prefs: { scene_theme?: "garage" | "postoffice"; color_theme?: "" | "light" | "dark" }) {
+    if (isMcpAppMode()) {
+      return callMcpWrapped("vp_set_prefs", prefs, UiPrefsResponseSchema);
+    }
+    return requestJson("/api/prefs", UiPrefsResponseSchema, {
+      method: "POST",
+      body: JSON.stringify(prefs),
     });
   },
 };

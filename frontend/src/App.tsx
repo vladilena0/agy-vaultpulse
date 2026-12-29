@@ -27,6 +27,7 @@ import {
   subscribeMcpBridge,
   type McpCapabilitiesState,
 } from "./api/mcpBridge";
+import { vaultApi } from "./api/client";
 import type { ItemCreateInput, ItemKind, ItemPatchInput, VaultItem } from "./api/schema";
 import { useVaultPulse, type VaultFilterState } from "./api/useVaultPulse";
 import { DetailSheet } from "./components/DetailSheet";
@@ -51,15 +52,26 @@ import {
 type KnowledgeKind = Exclude<ItemKind, "parking">;
 
 const SCENE_STORAGE_KEY = "vaultpulse:sceneTheme";
+const COLOR_STORAGE_KEY = "vaultpulse:colorTheme";
 
-function loadInitialScene(): SceneTheme {
+function loadSavedSceneFromStorage(): SceneTheme | null {
   try {
     const saved = window.localStorage.getItem(SCENE_STORAGE_KEY);
     if (saved === "postoffice" || saved === "garage") return saved;
   } catch {
     // 宿主沙箱可能禁用 localStorage
   }
-  return "garage";
+  return null;
+}
+
+function loadSavedColorFromStorage(): "light" | "dark" | null {
+  try {
+    const saved = window.localStorage.getItem(COLOR_STORAGE_KEY);
+    if (saved === "light" || saved === "dark") return saved;
+  } catch {
+    // 宿主沙箱可能禁用 localStorage
+  }
+  return null;
 }
 
 const KNOWLEDGE_TABS: {
@@ -74,8 +86,13 @@ const KNOWLEDGE_TABS: {
 
 export function App() {
   const mcpAppMode = isMcpAppMode();
-  const [theme, setTheme] = useState<"light" | "dark">("light");
-  const [sceneTheme, setSceneTheme] = useState<SceneTheme>(loadInitialScene);
+  const initialStoredSceneRef = useRef<SceneTheme | null>(loadSavedSceneFromStorage());
+  const initialStoredColorRef = useRef<"light" | "dark" | null>(loadSavedColorFromStorage());
+  const [theme, setTheme] = useState<"light" | "dark">(initialStoredColorRef.current ?? "light");
+  const [sceneTheme, setSceneTheme] = useState<SceneTheme>(initialStoredSceneRef.current ?? "garage");
+  const sceneTouchedRef = useRef(false);
+  const themeTouchedRef = useRef(Boolean(initialStoredColorRef.current));
+  const prefsHydratedRef = useRef(false);
   const [mcpCaps, setMcpCaps] = useState<McpCapabilitiesState>({
     connected: false,
     canMessage: false,
@@ -144,11 +161,24 @@ export function App() {
     }
   }, [sceneTheme]);
 
+  // MCP App 沙箱 iframe 重开时 localStorage 会重置：优先从后端 SQLite(vp_health) 回读已保存的场景与昼夜偏好
+  useEffect(() => {
+    if (!health || prefsHydratedRef.current) return;
+    prefsHydratedRef.current = true;
+    if (!sceneTouchedRef.current && (health.scene_theme === "garage" || health.scene_theme === "postoffice")) {
+      setSceneTheme(health.scene_theme);
+    }
+    if (!themeTouchedRef.current && (health.color_theme === "light" || health.color_theme === "dark")) {
+      themeTouchedRef.current = true;
+      setTheme(health.color_theme);
+    }
+  }, [health]);
+
   useEffect(() => {
     if (!mcpAppMode) return;
     return subscribeMcpBridge((snap) => {
       setMcpCaps(snap.caps);
-      if (snap.theme) setTheme(snap.theme);
+      if (snap.theme && !themeTouchedRef.current) setTheme(snap.theme);
       if (snap.toolInit.revision > lastToolRevRef.current) {
         lastToolRevRef.current = snap.toolInit.revision;
         const initKind = snap.toolInit.initialKind;
@@ -610,6 +640,10 @@ export function App() {
                   onClick={() => {
                     setToolsExpanded(false);
                     const nextScene: SceneTheme = sceneTheme === "garage" ? "postoffice" : "garage";
+                    sceneTouchedRef.current = true;
+                    void vaultApi.setPrefs({ scene_theme: nextScene }).catch(() => {
+                      // 独立静默容错：前端状态与 localStorage 已生效
+                    });
                     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
                     const doc = document as Document & { startViewTransition?: (cb: () => void) => void };
                     if (!reduce && typeof doc.startViewTransition === "function") {
@@ -647,7 +681,17 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => {
-                    setTheme((t) => (t === "light" ? "dark" : "light"));
+                    const nextTheme: "light" | "dark" = theme === "light" ? "dark" : "light";
+                    themeTouchedRef.current = true;
+                    setTheme(nextTheme);
+                    try {
+                      window.localStorage.setItem(COLOR_STORAGE_KEY, nextTheme);
+                    } catch {
+                      // 忽略受限宿主存储异常
+                    }
+                    void vaultApi.setPrefs({ color_theme: nextTheme }).catch(() => {
+                      // 忽略独立预览后端无 /api/prefs 时的容错
+                    });
                     setToolsExpanded(false);
                   }}
                   data-tip={theme === "light" ? "夜间" : "昼间"}
@@ -668,7 +712,9 @@ export function App() {
 
       <main className="flex-1 min-w-0">
         {mainView === "parking" ? (
-          isPost ? (
+          mcpAppMode && !health && !error && !initialStoredSceneRef.current && !sceneTouchedRef.current ? (
+            <div className="min-h-[320px]" aria-busy="true" />
+          ) : isPost ? (
             <PostOfficeStage
               items={items}
               theme={theme}

@@ -40,6 +40,14 @@ export const OverviewResponseSchema = z.object({
   last_synced_at: z.string(),
 });
 
+export const SceneThemePrefSchema = z.enum(["garage", "postoffice"]);
+export const ColorThemePrefSchema = z.enum(["", "light", "dark"]);
+
+export const UiPrefsResponseSchema = z.object({
+  scene_theme: SceneThemePrefSchema,
+  color_theme: ColorThemePrefSchema,
+});
+
 export const HealthResponseSchema = z.object({
   ok: z.boolean(),
   db_path: z.string(),
@@ -47,6 +55,8 @@ export const HealthResponseSchema = z.object({
   obsidian_connected: z.boolean(),
   vault_dir: z.string().optional(),
   settings_path: z.string().optional(),
+  scene_theme: SceneThemePrefSchema.optional(),
+  color_theme: ColorThemePrefSchema.optional(),
 });
 
 export const SeedSyncResponseSchema = z.object({

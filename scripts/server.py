@@ -186,6 +186,15 @@ TOOLS = [
         required=("id", "kind", "enabled"),
         meta=APP_ONLY,
     ),
+    tool_def(
+        "vp_set_prefs",
+        "持久化保存当前场景主题（车场/邮局）与昼夜偏好至本地 SQLite",
+        props={
+            "scene_theme": {"type": "string", "enum": ["garage", "postoffice"]},
+            "color_theme": {"type": "string", "enum": ["", "light", "dark"]},
+        },
+        meta=APP_ONLY,
+    ),
 ]
 
 
@@ -756,10 +765,52 @@ def sync_obsidian() -> dict[str, Any]:
     }
 
 
+VALID_SCENE_THEMES = ("garage", "postoffice")
+VALID_COLOR_THEMES = ("", "light", "dark")
+
+
+def get_ui_prefs() -> dict[str, str]:
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT key, value FROM meta WHERE key IN ('ui:scene_theme', 'ui:color_theme')"
+        ).fetchall()
+    kv = {str(r["key"]): str(r["value"]) for r in rows}
+    scene = kv.get("ui:scene_theme", "garage")
+    color = kv.get("ui:color_theme", "")
+    return {
+        "scene_theme": scene if scene in VALID_SCENE_THEMES else "garage",
+        "color_theme": color if color in VALID_COLOR_THEMES else "",
+    }
+
+
+def set_ui_prefs(args: dict[str, Any]) -> dict[str, str]:
+    updates: list[tuple[str, str]] = []
+    if "scene_theme" in args and args["scene_theme"] is not None:
+        scene = str(args["scene_theme"]).strip()
+        if scene not in VALID_SCENE_THEMES:
+            raise ValueError(f"非法场景主题: {scene}")
+        updates.append(("ui:scene_theme", scene))
+    if "color_theme" in args and args["color_theme"] is not None:
+        color = str(args["color_theme"]).strip()
+        if color not in VALID_COLOR_THEMES:
+            raise ValueError(f"非法昼夜主题: {color}")
+        updates.append(("ui:color_theme", color))
+    if updates:
+        with _connect() as conn:
+            for k, v in updates:
+                conn.execute(
+                    "INSERT INTO meta(key, value) VALUES(?, ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                    (k, v),
+                )
+    return get_ui_prefs()
+
+
 def get_health() -> dict[str, Any]:
     with _connect() as conn:
         total = int(conn.execute("SELECT COUNT(*) AS c FROM items").fetchone()["c"])
     vd = _vault_dir()
+    prefs = get_ui_prefs()
     return {
         "ok": True,
         "db_path": str(_db_path()),
@@ -767,6 +818,8 @@ def get_health() -> dict[str, Any]:
         "obsidian_connected": _vault_exists(),
         "vault_dir": str(vd) if vd else "",
         "settings_path": str(_settings_path()),
+        "scene_theme": prefs["scene_theme"],
+        "color_theme": prefs["color_theme"],
     }
 
 
@@ -1547,12 +1600,15 @@ def invoke(name: str, args: dict[str, Any]) -> dict[str, Any]:
         if initial_kind not in ("all", *VALID_KINDS):
             initial_kind = "parking"
         vd = _vault_dir()
+        prefs = get_ui_prefs()
         return {
             "initialKind": initial_kind,
             "initialQuery": str(args.get("q") or ""),
             "vaultDir": str(vd) if vd else "",
+            "scene_theme": prefs["scene_theme"],
+            "color_theme": prefs["color_theme"],
             "overview": ov,
-            "message": f"已打开 VaultPulse 车场（在场 {ov['open_parking']} 辆 · 知识库 {ov['total']} 条）。",
+            "message": f"已打开 VaultPulse（在场 {ov['open_parking']} · 知识库 {ov['total']} 条）。",
         }
     if name == "vp_health":
         return get_health()
@@ -1580,6 +1636,8 @@ def invoke(name: str, args: dict[str, Any]) -> dict[str, Any]:
             str(args.get("kind") or ""),
             bool(args.get("enabled")),
         )
+    if name == "vp_set_prefs":
+        return set_ui_prefs(args)
     raise ValueError(f"未知工具: {name}")
 
 
