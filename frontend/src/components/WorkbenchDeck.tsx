@@ -267,7 +267,6 @@ export function WorkbenchDeck({
       <section aria-label="工作流" className="wb-card">
         <div className="wb-card-head">
           <h2 className="wb-section-title">工作流</h2>
-          <span className="wb-hint-chip">新对话一键启动</span>
         </div>
 
         <div className="wb-recipe-grid">
