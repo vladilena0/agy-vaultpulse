@@ -311,9 +311,9 @@ export function WorkbenchDeck({
       </section>
 
       {/* 3. 按套件/目录单挑单个 Skill */}
-      <section aria-label="按分类手动单唤 Skill" className="wb-card">
+      <section aria-label="Skill" className="wb-card">
         <div className="wb-card-head">
-          <h2 className="wb-section-title">单挑 Skill</h2>
+          <h2 className="wb-section-title">Skill</h2>
           {currentKit && currentKit.skills.length > 0 && (
             <button
               type="button"
