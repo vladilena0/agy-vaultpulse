@@ -657,7 +657,6 @@
     border-radius: 9999px;
     border: 1px solid var(--gh-pill-border);
     background-color: var(--gh-pill-bg);
-    backdrop-filter: blur(8px);
     box-shadow: var(--gh-pill-shadow);
     transition: opacity 160ms var(--ease-out), transform 180ms var(--ease-out);
   }
@@ -666,6 +665,7 @@
   .gh-vehicle-slot:focus-within .gh-car-actions {
     opacity: 1;
     pointer-events: auto;
+    backdrop-filter: blur(8px);
     transform: translate(-50%, 0) scale(1);
   }
 

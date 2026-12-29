@@ -118,7 +118,6 @@
     border-radius: 9999px;
     border: 1px solid var(--gh-pill-border);
     background-color: var(--gh-pill-bg);
-    backdrop-filter: blur(8px);
     box-shadow: var(--gh-pill-shadow);
     opacity: 0;
     pointer-events: none;
@@ -130,6 +129,7 @@
   .po-cubby-slot-filled:focus-within .po-cubby-actions {
     opacity: 1;
     pointer-events: auto;
+    backdrop-filter: blur(8px);
     transform: translate(-50%, 0) scale(1);
   }
 
@@ -279,7 +279,6 @@
     border-radius: 9999px;
     border: 1px solid var(--gh-pill-border);
     background-color: var(--gh-pill-bg);
-    backdrop-filter: blur(10px);
     box-shadow: var(--gh-pill-shadow);
     white-space: nowrap;
     opacity: 0;
@@ -291,6 +290,7 @@
   .po-basket-env-slot:focus-within .po-basket-hover-card {
     opacity: 1;
     pointer-events: auto;
+    backdrop-filter: blur(10px);
     transform: translate(-50%, 0) scale(1);
   }
 
@@ -622,6 +622,8 @@
   .pg-deck-card {
     display: flex;
     flex-direction: column;
+    content-visibility: auto;
+    contain-intrinsic-size: auto 108px;
     border-radius: 14px;
     border: 1.5px solid var(--pg-border);
     background-color: var(--pg-surface);
