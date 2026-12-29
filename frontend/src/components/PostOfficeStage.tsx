@@ -5,21 +5,20 @@ import {
   Loader2,
   Paperclip,
   Plus,
-  RotateCcw,
-  SendHorizontal,
   X,
 } from "lucide-react";
 import type { VaultItem } from "../api/schema";
 import type { DispatchJob } from "../state/dispatchMachine";
 import { useCameraDolly } from "../state/useCameraDolly";
+import { useSafeTimers } from "../state/useSafeTimers";
 import {
   ENVELOPE_SPRITES,
   EnvelopeSprite,
   POST_ASSETS,
   POST_CUBBIES,
-  PostmanCatBadge,
 } from "./EnvelopeSprites";
-import { inferVehicleRole, shortPlateTitle } from "./PixelVehicles";
+import { inferVehicleRole, shortPlateTitle, slotNumber } from "./PixelVehicles";
+import { StageDockAndArchive } from "./StageDockAndArchive";
 
 interface PostOfficeStageProps {
   items: VaultItem[];
@@ -43,11 +42,6 @@ interface PostOfficeStageProps {
   onResumePolling: () => void;
   onDismissJob: () => void;
   onRetry: () => void;
-}
-
-function slotNumber(code: string): string {
-  const m = code.match(/(\d+)$/);
-  return m ? m[1].padStart(2, "0") : code;
 }
 
 const BASKET_SLOTS = [
@@ -89,8 +83,7 @@ export function PostOfficeStage({
   onRetry,
 }: PostOfficeStageProps) {
   const { isWide, canvasRef } = useCameraDolly();
-  const [draft, setDraft] = useState("");
-  const [submittingDraft, setSubmittingDraft] = useState(false);
+  const { schedule, wait } = useSafeTimers();
   const [completingIds, setCompletingIds] = useState<Set<string>>(() => new Set());
   const [exitingIds, setExitingIds] = useState<Set<string>>(() => new Set());
   const [dispatchingId, setDispatchingId] = useState<string | null>(null);
@@ -99,7 +92,6 @@ export function PostOfficeStage({
   const [spreadOpen, setSpreadOpen] = useState(false);
   const [archivedOpen, setArchivedOpen] = useState(false);
   const [localSlotOpen, setLocalSlotOpen] = useState(false);
-  const [elapsedSec, setElapsedSec] = useState(0);
 
   const isNight = theme === "dark";
   const parkedItems = items.filter((x) => x.status !== "done");
@@ -123,19 +115,6 @@ export function PostOfficeStage({
     if (stackItems.length === 0 && spreadOpen) setSpreadOpen(false);
   }, [stackItems.length, spreadOpen]);
 
-  useEffect(() => {
-    if (!dispatchJob || dispatchJob.phase !== "processing") {
-      setElapsedSec(0);
-      return;
-    }
-    const tick = () => {
-      setElapsedSec(Math.max(0, Math.floor((Date.now() - dispatchJob.startedAt) / 1000)));
-    };
-    tick();
-    const id = window.setInterval(tick, 1000);
-    return () => window.clearInterval(id);
-  }, [dispatchJob]);
-
   const handleCompleteWithMotion = async (item: VaultItem) => {
     setLocalSlotOpen(true);
     setCompletingIds((prev) => new Set(prev).add(item.id));
@@ -147,7 +126,7 @@ export function PostOfficeStage({
         return next;
       });
       setExitingIds((prev) => new Set(prev).add(item.id));
-      await new Promise((r) => window.setTimeout(r, 420));
+      await wait(420);
     } catch {
       setCompletingIds((prev) => {
         const next = new Set(prev);
@@ -164,7 +143,7 @@ export function PostOfficeStage({
       });
       setActiveId((cur) => (cur === item.id ? null : cur));
       setHoveredBasketId((cur) => (cur === item.id ? null : cur));
-      window.setTimeout(() => setLocalSlotOpen(false), 320);
+      schedule(() => setLocalSlotOpen(false), 320);
     }
   };
 
@@ -173,25 +152,10 @@ export function PostOfficeStage({
     setDispatchingId(item.id);
     try {
       await onDispatchItem(item);
-      await new Promise((r) => window.setTimeout(r, 260));
+      await wait(260);
     } finally {
       setDispatchingId(null);
-      window.setTimeout(() => setLocalSlotOpen(false), 300);
-    }
-  };
-
-  const handleDockSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const text = draft.trim();
-    if (!text || submittingDraft) return;
-    setSubmittingDraft(true);
-    setDraft("");
-    try {
-      await onManagerSubmit(text);
-    } catch {
-      setDraft(text);
-    } finally {
-      setSubmittingDraft(false);
+      schedule(() => setLocalSlotOpen(false), 300);
     }
   };
 
@@ -722,164 +686,24 @@ export function PostOfficeStage({
         </div>
       )}
 
-      {isWide && archivedItems.length > 0 && (
-        <button
-          type="button"
-          onClick={() => setArchivedOpen((v) => !v)}
-          aria-expanded={archivedOpen}
-          aria-label="已寄出邮戳档案"
-          className="gh-archive-fab gh-archive-fab-wide gh-fab-enter"
-          data-active={archivedOpen}
-        >
-          <Archive className="w-3.5 h-3.5" />
-          <span className="font-tabular">{archivedItems.length}</span>
-        </button>
-      )}
-
-      <div className="gh-dock-wrap">
-        {dispatchJob && dispatchJob.phase !== "idle" && (
-          <div className="gh-dispatch-banner" role="status" aria-live="polite" data-phase={dispatchJob.phase}>
-            <div className="flex items-center gap-2 min-w-0">
-              {(dispatchJob.phase === "submitting" ||
-                dispatchJob.phase === "processing" ||
-                dispatchJob.phase === "arriving") && (
-                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0 text-[var(--pg-gate-yellow)]" />
-              )}
-              <span className="truncate">
-                {dispatchJob.phase === "submitting" && "正在投入邮筒…"}
-                {dispatchJob.phase === "processing" && `邮差猫分拣中 · ${elapsedSec}s`}
-                {dispatchJob.phase === "arriving" && `投递口开启，${dispatchJob.arrivedCode ?? "新信件"} 入格中`}
-                {dispatchJob.phase === "parked" && `已盖戳入格 ${dispatchJob.arrivedCode ?? ""}`}
-                {dispatchJob.phase === "timeout" && "等待超时，保留原内容"}
-                {dispatchJob.phase === "error" && (dispatchJob.error || "投递失败")}
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              {dispatchJob.phase === "processing" && (
-                <button
-                  type="button"
-                  onClick={() => void onForceDirectInsert()}
-                  className="gh-banner-btn gh-banner-btn-accent"
-                >
-                  直接入格
-                </button>
-              )}
-              {dispatchJob.phase === "timeout" && (
-                <>
-                  <button type="button" onClick={onResumePolling} className="gh-banner-btn">
-                    继续等
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void onForceDirectInsert()}
-                    className="gh-banner-btn gh-banner-btn-accent"
-                  >
-                    直接入格
-                  </button>
-                </>
-              )}
-              {dispatchJob.phase === "error" && (
-                <button type="button" onClick={onDismissJob} className="gh-banner-btn" aria-label="关闭提示">
-                  <X className="w-3 h-3" />
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
-        <form onSubmit={handleDockSubmit} className="gh-dock-pill">
-          <PostmanCatBadge
-            active={canMessage}
-            busy={
-              submittingDraft ||
-              dispatchJob?.phase === "processing" ||
-              dispatchJob?.phase === "submitting"
-            }
-          />
-          <label htmlFor="po-manager-input" className="sr-only">
-            跟邮差猫咪投递一封想法
-          </label>
-          <input
-            id="po-manager-input"
-            name="postDraft"
-            type="text"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            placeholder="跟邮差猫咪投递一封想法…"
-            className="gh-dock-input"
-            autoComplete="off"
-          />
-          <button
-            type="submit"
-            disabled={!draft.trim() || submittingDraft}
-            aria-label="投递"
-            className="gh-dock-send"
-          >
-            {submittingDraft ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <SendHorizontal className="w-4 h-4" />
-            )}
-          </button>
-        </form>
-      </div>
-
-      {archivedOpen && archivedItems.length > 0 && (
-        <div className="gh-archive-popover" role="region" aria-label="已寄出档案">
-          <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-[var(--pg-border)]">
-            <span className="text-[12.5px] font-semibold text-[var(--pg-ink)]">
-              已寄出 · <span className="font-tabular">{archivedItems.length}</span>
-            </span>
-            <button
-              type="button"
-              onClick={() => setArchivedOpen(false)}
-              aria-label="关闭归档"
-              className="pg-icon-btn w-6 h-6"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-          <div className="max-h-[220px] overflow-y-auto p-2 space-y-1.5">
-            {archivedItems.map((item) => {
-              const role = inferVehicleRole(item);
-              return (
-                <div key={item.id} className="gh-archived-item">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setArchivedOpen(false);
-                      onOpenDetail(item);
-                    }}
-                    className="flex items-center gap-2.5 min-w-0 flex-1 text-left bg-transparent border-0 p-0 cursor-pointer"
-                  >
-                    <EnvelopeSprite
-                      role={role}
-                      night={isNight}
-                      stamped
-                      className="w-[36px] h-auto shrink-0 opacity-80"
-                    />
-                    <span className="font-tabular text-[11px] text-[var(--pg-muted)] shrink-0">
-                      {slotNumber(item.code)}
-                    </span>
-                    <span className="text-[12.5px] text-[var(--pg-muted)] line-through truncate">
-                      {item.title}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={mutatingIds.has(item.id)}
-                    onClick={() => void onReopenItem(item)}
-                    aria-label={`退回重拣 ${item.title}`}
-                    className="pg-icon-btn pg-icon-btn-framed w-7 h-7 shrink-0"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
+      <StageDockAndArchive
+        scene="postoffice"
+        isWide={isWide}
+        isNight={isNight}
+        canMessage={canMessage}
+        dispatchJob={dispatchJob}
+        archivedItems={archivedItems}
+        archivedOpen={archivedOpen}
+        mutatingIds={mutatingIds}
+        onToggleArchive={() => setArchivedOpen((v) => !v)}
+        onCloseArchive={() => setArchivedOpen(false)}
+        onOpenDetail={onOpenDetail}
+        onReopenItem={onReopenItem}
+        onManagerSubmit={onManagerSubmit}
+        onForceDirectInsert={onForceDirectInsert}
+        onResumePolling={onResumePolling}
+        onDismissJob={onDismissJob}
+      />
     </div>
   );
 }

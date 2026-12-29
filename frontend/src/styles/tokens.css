@@ -1,0 +1,122 @@
+/*
+ * VaultPulse v6 · 吉卜力手绘水粉微缩庭院 + 戴帽猫咪管理员（Option B）
+ * - 昼间：暖水粉奶油纸面 + 暖褐墨线 + 陶土/森绿/琥珀强调色
+ * - 夜间：月光靛蓝暮色 + 暖纸灯笼琥珀光晕 + 萤火虫微光
+ * - 全自定义类严格包裹于 @layer components，零 transition: all，纯合成层 GPU 动效
+ */
+:root,
+:root[data-theme="light"],
+[data-theme="light"] {
+  color-scheme: light;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
+  --pg-deck: #efe8d8;
+  --pg-paper: #f7f1e3;
+  --pg-surface: #fbf7ee;
+  --pg-surface-soft: #f0e8d6;
+  --pg-border: #dcd1bc;
+  --pg-border-strong: #c4b59a;
+
+  --pg-ink: #382c22;
+  --pg-muted: #766656;
+
+  --pg-primary-bg: #4a3a2d;
+  --pg-primary-hover: #33271e;
+  --pg-primary-ink: #fbf7ee;
+
+  --pg-gate-yellow: #d99b38;
+  --pg-ok: #2e7d57;
+  --pg-ok-soft: #e4f3ea;
+  --pg-danger: #c14130;
+  --pg-danger-soft: #fae8e5;
+
+  --pg-car-front: #2a786b;
+  --pg-car-front-soft: #e2f2ee;
+  --pg-car-back: #9c6a17;
+  --pg-car-back-soft: #f7ecd5;
+  --pg-car-learn: #3e6c45;
+  --pg-car-learn-soft: #e5f1e4;
+  --pg-car-urgent: #bc3d2d;
+  --pg-car-urgent-soft: #fae7e4;
+
+  --gh-pill-bg: rgba(251, 246, 236, 0.9);
+  --gh-pill-border: rgba(98, 76, 54, 0.24);
+  --gh-pill-shadow: 0 8px 22px rgba(48, 36, 24, 0.14), 0 1px 3px rgba(48, 36, 24, 0.08);
+  --gh-circle-bg: rgba(255, 252, 245, 0.88);
+  --gh-plate-bg: rgba(252, 248, 239, 0.94);
+  --gh-plate-border: rgba(114, 92, 68, 0.34);
+
+  --pg-shadow-bay: 0 2px 0 rgba(56, 44, 34, 0.05), 0 6px 18px rgba(56, 44, 34, 0.06);
+  --pg-shadow-dock: 0 10px 28px rgba(56, 44, 34, 0.16);
+}
+
+:root[data-theme="dark"],
+[data-theme="dark"] {
+  color-scheme: dark;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
+  --pg-deck: #121722;
+  --pg-paper: #151b28;
+  --pg-surface: #1b2231;
+  --pg-surface-soft: #242d40;
+  --pg-border: #2f3b52;
+  --pg-border-strong: #465674;
+
+  --pg-ink: #f3ecdf;
+  --pg-muted: #9ea9be;
+
+  --pg-primary-bg: #ebbc5a;
+  --pg-primary-hover: #f7cc72;
+  --pg-primary-ink: #1a1510;
+
+  --pg-gate-yellow: #f0bc52;
+  --pg-ok: #5cd097;
+  --pg-ok-soft: rgba(92, 208, 151, 0.16);
+  --pg-danger: #f07b6b;
+  --pg-danger-soft: rgba(240, 123, 107, 0.16);
+
+  --pg-car-front: #6fd4c4;
+  --pg-car-front-soft: rgba(111, 212, 196, 0.15);
+  --pg-car-back: #f0bc52;
+  --pg-car-back-soft: rgba(240, 188, 82, 0.15);
+  --pg-car-learn: #82d18e;
+  --pg-car-learn-soft: rgba(130, 209, 142, 0.15);
+  --pg-car-urgent: #f07b6b;
+  --pg-car-urgent-soft: rgba(240, 123, 107, 0.15);
+
+  --gh-pill-bg: rgba(24, 31, 45, 0.84);
+  --gh-pill-border: rgba(235, 196, 122, 0.24);
+  --gh-pill-shadow: 0 10px 28px rgba(4, 7, 14, 0.48);
+  --gh-circle-bg: rgba(36, 46, 65, 0.88);
+  --gh-plate-bg: rgba(24, 31, 46, 0.92);
+  --gh-plate-border: rgba(235, 196, 122, 0.34);
+
+  --pg-shadow-bay: 0 2px 0 rgba(0, 0, 0, 0.35), 0 8px 20px rgba(0, 0, 0, 0.28);
+  --pg-shadow-dock: 0 12px 34px rgba(0, 0, 0, 0.5);
+}
+
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+
+  html {
+    scrollbar-width: thin;
+    scrollbar-color: var(--pg-border-strong) transparent;
+  }
+
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    background-color: var(--pg-deck);
+    color: var(--pg-ink);
+    font-family: var(--font-sans, "Satoshi", "Noto Sans CJK SC", "Noto Sans SC", system-ui, -apple-system, sans-serif);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+}

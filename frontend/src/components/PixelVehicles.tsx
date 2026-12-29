@@ -195,6 +195,11 @@ export function GhibliVehicleSprite({
 }
 
 /** 戴帽猫咪车场管理员圆标 */
+export function slotNumber(code: string): string {
+  const m = code.match(/(\d+)$/);
+  return m ? m[1].padStart(2, "0") : code;
+}
+
 export function CatAttendantBadge({
   active,
   busy = false,

@@ -14,6 +14,18 @@ import {
 } from "lucide-react";
 import { vaultApi } from "../api/client";
 import type { WorkbenchKit, WorkbenchSkill, WorkbenchState, WorkflowRecipe } from "../api/schema";
+import { useSafeTimers } from "../state/useSafeTimers";
+
+type UnitFilter = "all" | "frontend" | "backend" | "research" | "android" | "mcp";
+
+const UNIT_FILTERS: { id: UnitFilter; label: string }[] = [
+  { id: "all", label: "全部" },
+  { id: "frontend", label: "前端" },
+  { id: "backend", label: "后端" },
+  { id: "research", label: "研读" },
+  { id: "android", label: "Android" },
+  { id: "mcp", label: "MCP" },
+];
 
 interface WorkbenchDeckProps {
   canMessage: boolean;
@@ -109,9 +121,11 @@ export function WorkbenchDeck({
   const [skillQuery, setSkillQuery] = useState("");
   const [switchesOpen, setSwitchesOpen] = useState(false);
   const [unitQuery, setUnitQuery] = useState("");
+  const [unitFilter, setUnitFilter] = useState<UnitFilter>("all");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
   const guideDialogRef = useRef<HTMLDialogElement | null>(null);
+  const { schedule } = useSafeTimers();
 
   const loadState = useCallback(async () => {
     setLoading(true);
@@ -185,7 +199,7 @@ export function WorkbenchDeck({
       await navigator.clipboard.writeText(text);
       setCopiedId(key);
       onNotify(toastMsg);
-      window.setTimeout(() => setCopiedId((c) => (c === key ? null : c)), 1800);
+      schedule(() => setCopiedId((c) => (c === key ? null : c)), 1800);
     } catch {
       onNotify("剪贴板不可用，请手动复制");
     }
@@ -486,9 +500,23 @@ export function WorkbenchDeck({
                 if (aExtra !== bExtra) return aExtra - bExtra;
                 return a.label.localeCompare(b.label);
               });
-              const filteredUnits = sortedUnits.filter(
-                (u) => !uq || u.label.toLowerCase().includes(uq) || u.id.toLowerCase().includes(uq) || u.summary.toLowerCase().includes(uq),
+              const visibleFilters = UNIT_FILTERS.filter(
+                (f) =>
+                  f.id === "all" ||
+                  (f.id === "mcp"
+                    ? state.units.some((u) => u.kind === "mcp")
+                    : state.units.some((u) => u.domain === f.id)),
               );
+              const filteredUnits = sortedUnits.filter((u) => {
+                if (unitFilter === "mcp" && u.kind !== "mcp") return false;
+                if (unitFilter !== "all" && unitFilter !== "mcp" && u.domain !== unitFilter) return false;
+                if (!uq) return true;
+                return (
+                  u.label.toLowerCase().includes(uq) ||
+                  u.id.toLowerCase().includes(uq) ||
+                  u.summary.toLowerCase().includes(uq)
+                );
+              });
               const onCount = state.units.filter((u) => u.enabled).length;
               return (
                 <div className="space-y-2">
@@ -496,6 +524,21 @@ export function WorkbenchDeck({
                     插件 · MCP（{state.units.length}
                     {onCount > 0 ? ` · 已开 ${onCount}` : ""}）
                   </div>
+                  {visibleFilters.length > 2 && (
+                    <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                      {visibleFilters.map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          data-active={unitFilter === f.id}
+                          onClick={() => setUnitFilter(f.id)}
+                          className="pg-chip shrink-0"
+                        >
+                          {f.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   {state.units.length > 10 && (
                     <div className="relative">
                       <Search className="w-3.5 h-3.5 text-[var(--pg-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
