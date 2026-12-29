@@ -287,12 +287,28 @@ def _parse_frontmatter(raw: str) -> tuple[dict[str, str], str]:
     if not m:
         return {}, raw
     fm: dict[str, str] = {}
-    for line in m.group(1).splitlines():
+    lines = m.group(1).splitlines()
+    i = 0
+    while i < len(lines):
+        line = lines[i]
         s = line.strip()
+        i += 1
         if not s or s.startswith("#") or ":" not in s or s.startswith("- "):
             continue
         k, v = s.split(":", 1)
-        fm[k.strip()] = v.strip().strip('"').strip("'")
+        key = k.strip()
+        val = v.strip()
+        # 兼容 YAML 折叠/保留多行标量（如 description: >-）
+        if val in (">-", ">", "|-", "|"):
+            parts: list[str] = []
+            while i < len(lines) and (lines[i].startswith(" ") or lines[i].startswith("\t") or not lines[i].strip()):
+                t = lines[i].strip()
+                if t:
+                    parts.append(t)
+                i += 1
+            fm[key] = " ".join(parts).strip('"').strip("'")
+        else:
+            fm[key] = val.strip('"').strip("'")
     return fm, raw[m.end() :]
 
 

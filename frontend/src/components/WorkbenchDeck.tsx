@@ -260,10 +260,10 @@ export function WorkbenchDeck({
         )}
       </section>
 
-      {/* 2. 工作流快捷发车 */}
-      <section aria-label="工作流快捷发车" className="wb-card">
+      {/* 2. 工作流 */}
+      <section aria-label="工作流" className="wb-card">
         <div className="wb-card-head">
-          <h2 className="wb-section-title">工作流快捷发车</h2>
+          <h2 className="wb-section-title">工作流</h2>
           <span className="wb-hint-chip">新对话一键启动</span>
         </div>
 
@@ -290,20 +290,19 @@ export function WorkbenchDeck({
                     type="button"
                     onClick={() => void onAttachPrompt(`工作流 · ${rec.title}`, rec.summary, rec.prompt)}
                     aria-label={`附入 ${rec.title}`}
-                    className="wb-mini-btn"
+                    className="pg-icon-btn pg-icon-btn-framed w-7 h-7"
                   >
-                    <Paperclip className="w-3 h-3" />
-                    <span>附入</span>
+                    <Paperclip className="w-3.5 h-3.5" />
                   </button>
                 )}
                 <button
                   type="button"
                   disabled={!canMessage}
                   onClick={() => void onLaunchPrompt(rec.prompt, rec.title)}
-                  className="wb-mini-btn wb-mini-btn-primary"
+                  aria-label={`启动 ${rec.title}`}
+                  className="wb-mini-btn wb-mini-btn-primary wb-icon-launch"
                 >
-                  <Play className="w-3 h-3" />
-                  <span>启动</span>
+                  <Play className="w-3.5 h-3.5 translate-x-[0.5px]" />
                 </button>
               </div>
             </div>
@@ -377,7 +376,7 @@ export function WorkbenchDeck({
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     {canAttachContext && (
                       <button
                         type="button"
@@ -385,16 +384,17 @@ export function WorkbenchDeck({
                         aria-label={`附入 ${sk.name}`}
                         className="pg-icon-btn pg-icon-btn-framed w-7 h-7"
                       >
-                        <Paperclip className="w-3 h-3" />
+                        <Paperclip className="w-3.5 h-3.5" />
                       </button>
                     )}
                     <button
                       type="button"
                       disabled={!canMessage}
                       onClick={() => void onLaunchPrompt(prompt, sk.name)}
-                      className="wb-mini-btn wb-mini-btn-primary"
+                      aria-label={`启动 ${sk.name}`}
+                      className="wb-mini-btn wb-mini-btn-primary wb-icon-launch"
                     >
-                      单唤
+                      <Play className="w-3.5 h-3.5 translate-x-[0.5px]" />
                     </button>
                   </div>
                 </div>
