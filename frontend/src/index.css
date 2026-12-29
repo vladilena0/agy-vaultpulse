@@ -1857,7 +1857,7 @@
 
   .wb-mode-row {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
     gap: 6px;
   }
 
@@ -1866,7 +1866,8 @@
     align-items: center;
     justify-content: center;
     gap: 4px;
-    padding: 7px 6px;
+    min-width: 0;
+    padding: 7px 8px;
     border-radius: 10px;
     border: 1.5px solid var(--pg-border);
     background-color: var(--pg-surface-soft);
@@ -1875,6 +1876,8 @@
     font-weight: 600;
     cursor: pointer;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     transition: transform 130ms var(--ease-out);
   }
 
