@@ -2,7 +2,20 @@
 
 [English](#english) · [简体中文](#简体中文)
 
-> A Studio Ghibli-inspired interactive **MCP App** workbench for **Google Antigravity** — featuring a 7-bay coastal loop parking courtyard, a 3-tier busy hillside post office, pure native 240 FPS camera-dolly transitions, dynamic Skill/Plugin mode switching, and optional Obsidian bidirectional sync.
+> A Studio Ghibli-inspired interactive **MCP App Plugin** for **Google Antigravity** — featuring a 7-bay coastal loop parking courtyard, a 3-tier busy hillside post office, pure native 240 FPS camera-dolly transitions, dynamic Skill/Plugin mode switching, and optional Obsidian bidirectional sync.
+
+### Live Demos
+
+<p align="center">
+  <img src="docs/assets/demo-worlds.gif" alt="7-Bay Coastal Courtyard, Day/Night Switch, Wicker Basket Hover & Desk Envelope Spread" width="49%" />
+  <img src="docs/assets/demo-usage.gif" alt="Narrow-to-Wide Camera Dolly, 4-Role Task Creation, Workbench & Knowledge Deck Guide" width="49%" />
+</p>
+<p align="center">
+  <sub><b>Left:</b> 7-bay courtyard queue, day/night switch, 3-tier post office basket hover &amp; desk spread · <b>Right:</b> Narrow-to-wide camera dolly, 4-role task picker, Workbench &amp; Knowledge Deck guides</sub>
+</p>
+
+<details>
+<summary>High-Resolution Stills (Wide &amp; Night Views)</summary>
 
 <p align="center">
   <img src="docs/assets/courtyard-busy-day.webp" alt="VaultPulse 7-Bay Coastal Loop Parking Courtyard" width="49%" />
@@ -13,6 +26,8 @@
   <img src="docs/assets/courtyard-night.webp" alt="Moonlit Night Courtyard" width="49%" />
   <img src="docs/assets/postoffice-spread.webp" alt="Click-to-Spread Desk Envelope Stack" width="49%" />
 </p>
+
+</details>
 
 ---
 
@@ -34,15 +49,21 @@
   <img src="docs/assets/narrow-postoffice.webp" alt="Narrow Sidebar Seamless Post Office" width="32%" />
 </p>
 
-### Installation (Google Antigravity)
+### Installation (Google Antigravity Plugin)
 
-Clone directly into your Antigravity plugins directory (Python 3.10+ standard library only — zero Python dependencies):
+> **Package type**: This repository is a **zero-dependency Google Antigravity Plugin** (`plugin.json` + pure Python 3.10+ stdlib MCP server + pre-built single-file `scripts/app.html` UI), not a standalone desktop installer. No Node.js or `pip install` is required to run it.
+
+**Option A — Git Clone (Recommended for easy `git pull` updates):**
 
 ```bash
 git clone https://github.com/vladilena0/agy-vaultpulse.git ~/.gemini/config/plugins/vaultpulse
 ```
 
-Enable **VaultPulse** in the Antigravity Plugins Manager (or reload MCP servers). It will appear both as a **left-sidebar global app** and an **auxiliary side pane** inside any conversation.
+**Option B — Download Runtime Bundle from [GitHub Releases](https://github.com/vladilena0/agy-vaultpulse/releases):**
+
+Download `agy-vaultpulse-v1.0.0-plugin.tar.gz` (macOS/Linux) or `.zip` (Windows) and extract into `~/.gemini/config/plugins/vaultpulse` (`%USERPROFILE%\.gemini\config\plugins\vaultpulse` on Windows).
+
+Then enable **VaultPulse** in the Antigravity Plugins Manager (or reload MCP servers). It will appear both as a **left-sidebar global app** and an **auxiliary side pane** inside any conversation.
 
 ### How to Use Knowledge Deck & Optional Obsidian Sync
 
@@ -129,13 +150,21 @@ Architecture deep-dive: [`docs/architecture.md`](docs/architecture.md).
 - **动态工坊（Workbench）**：自动发现你本机安装的全局 Skill、含 `skills/` 的插件包、普通插件与 MCP 服务；支持零冗余单挑单个 Skill（`单唤 / 附入 / 复制 .agents/skills.json`），休眠 MCP 自动安全归档进 `mcp_vault.json`（`0600` 权限）。
 - **纯 SQLite 开箱即用 + 可选 Obsidian 同步**：不装 Obsidian 也能直接用；配置 `settings.json` 即可接入任意 Obsidian 笔记库（停车位双向原子同步，知识库严格单向只读保护原文）。
 
-### 快速安装（Google Antigravity）
+### 快速安装（Google Antigravity 插件）
+
+> **包类型说明**：本项目是 **Google Antigravity 零依赖 MCP App 插件包**（内置 `plugin.json`、纯 Python 3.10+ 标准库 MCP 服务端与已预编译的单文件前端 `scripts/app.html`），并非独立桌面安装程序；运行时无需安装 Node.js 或任何 `pip` 依赖。
+
+**方式一：Git 克隆（推荐，方便后续 `git pull` 更新）**
 
 ```bash
 git clone https://github.com/vladilena0/agy-vaultpulse.git ~/.gemini/config/plugins/vaultpulse
 ```
 
-在 Antigravity 插件管理器中启用 **VaultPulse**（仅依赖系统自带 Python 3.10+ 标准库，零外部安装）。
+**方式二：从 [GitHub Releases](https://github.com/vladilena0/agy-vaultpulse/releases) 下载精简运行时压缩包**
+
+下载 `agy-vaultpulse-v1.0.0-plugin.tar.gz`（Linux/macOS）或 `.zip`（Windows），解压到 `~/.gemini/config/plugins/vaultpulse`（Windows 为 `%USERPROFILE%\.gemini\config\plugins\vaultpulse`）。
+
+然后在 Antigravity 插件管理器中启用 **VaultPulse** 即可使用（左侧全局导航栏 + 对话右侧栏双入口）。
 
 ### 知识库与工坊怎么用？
 
