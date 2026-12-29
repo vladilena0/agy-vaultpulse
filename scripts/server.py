@@ -1532,7 +1532,8 @@ def toggle_workbench_unit(unit_id: str, kind: str, enabled: bool) -> dict[str, A
         raise ValueError(f"非法类型: {kind}")
 
     state = get_workbench_state()
-    state["message"] = f"{'已开启' if enabled else '已休眠'} {unit_id}（新开对话生效）"
+    off_verb = "已休眠" if kind == "mcp" else "已禁用"
+    state["message"] = f"{'已开启' if enabled else off_verb} {unit_id}（新开对话生效）"
     return state
 
 

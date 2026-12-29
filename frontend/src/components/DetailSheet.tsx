@@ -244,10 +244,21 @@ export function DetailSheet({
                 onChange={(e) => setStatus(e.target.value as ItemStatus)}
                 className="pg-input"
               >
-                <option value="open">{isPost ? "待寄" : "在场"}</option>
-                <option value="active">可用</option>
-                <option value="guarded">警戒</option>
-                <option value="done">{isPost ? "已寄出" : "已驶离"}</option>
+                {item.kind === "parking" ? (
+                  <>
+                    <option value="open">{isPost ? "待寄" : "在场"}</option>
+                    <option value="done">{isPost ? "已寄出" : "已驶离"}</option>
+                    {status === "active" && <option value="active">可用</option>}
+                    {status === "guarded" && <option value="guarded">警戒</option>}
+                  </>
+                ) : (
+                  <>
+                    <option value="active">可用</option>
+                    <option value="guarded">警戒</option>
+                    <option value="done">已归档</option>
+                    {status === "open" && <option value="open">待处理</option>}
+                  </>
+                )}
               </select>
             </div>
             <div>

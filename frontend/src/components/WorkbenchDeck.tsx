@@ -160,7 +160,7 @@ export function WorkbenchDeck({
     try {
       const next = await vaultApi.toggleUnit(id, kind, enabled);
       setState(next);
-      onNotify(next.message || `${enabled ? "已开启" : "已休眠"} ${id}`);
+      onNotify(next.message || `${enabled ? "已开启" : kind === "mcp" ? "已休眠" : "已禁用"} ${id}`);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : "操作失败");
     } finally {
@@ -430,18 +430,15 @@ export function WorkbenchDeck({
         </div>
       </section>
 
-      {/* 4. 技能包与插件 / MCP 精准开关 */}
-      <section aria-label="技能包与插件开关" className="wb-card">
+      {/* 4. 技能包 · 插件 · MCP */}
+      <section aria-label="技能包 · 插件 · MCP" className="wb-card">
         <button
           type="button"
           onClick={() => setSwitchesOpen((v) => !v)}
           aria-expanded={switchesOpen}
           className="wb-card-head w-full bg-transparent border-0 p-0 cursor-pointer text-left"
         >
-          <div className="flex items-center gap-2">
-            <h2 className="wb-section-title">技能包与插件开关</h2>
-            <span className="wb-hint-chip">按需启停省上下文</span>
-          </div>
+          <h2 className="wb-section-title">技能包 · 插件 · MCP</h2>
           {switchesOpen ? (
             <ChevronUp className="w-4 h-4 text-[var(--pg-muted)]" />
           ) : (
@@ -572,14 +569,14 @@ export function WorkbenchDeck({
               </p>
             </div>
             <div>
-              <p className="m-0 font-semibold text-[var(--pg-ink)]">2. 动态发现本机 Skill 与插件</p>
+              <p className="m-0 font-semibold text-[var(--pg-ink)]">2. 全局自动扫描与两类生效时机</p>
               <p className="m-0 mt-1">
-                工坊自动扫描 <code className="font-tabular text-[11.5px]">{state?.config_dir || "~/.gemini/config"}</code> 下的全部全局 Skill、含 <code>skills/</code> 的插件包与 MCP，支持零冗余「单唤」或一键休眠（MCP 休眠配置自动安全归档至 <code>mcp_vault.json</code>）。
+                工坊自动扫描 <code className="font-tabular text-[11.5px]">{state?.config_dir || "~/.gemini/config"}</code> 下的全部 Skill、插件（含已禁用）与 MCP：<b>工作流与单个 Skill</b> 点启动/附入在当前对话立刻生效；<b>工程模式与插件/MCP 开关</b> 写入配置后在新对话生效（休眠 MCP 安全归档至 <code>mcp_vault.json</code>）。
               </p>
             </div>
             <div>
               <div className="flex items-center justify-between gap-2">
-                <p className="m-0 font-semibold text-[var(--pg-ink)]">3. 定制自己的工程模式与发车卡</p>
+                <p className="m-0 font-semibold text-[var(--pg-ink)]">3. 定制工程模式与工作流</p>
                 <button
                   type="button"
                   onClick={() => void copyText(WORKBENCH_SETTINGS_SNIPPET, "wb-tpl", "已复制工坊配置模板")}
@@ -590,7 +587,7 @@ export function WorkbenchDeck({
                 </button>
               </div>
               <p className="m-0 mt-1">
-                编辑 <code className="font-tabular text-[11px] break-all">{state?.settings_path || "${PLUGIN_DATA}/settings.json"}</code> 即可自由增删工程模式预设与快捷工作流卡片。
+                编辑 <code className="font-tabular text-[11px] break-all">{state?.settings_path || "${PLUGIN_DATA}/settings.json"}</code> 即可自由增删工程模式预设与快捷工作流。
               </p>
               <pre className="mt-2 p-2.5 rounded-[10px] bg-[var(--pg-surface-soft)] border border-[var(--pg-border)] text-[11px] leading-[1.45] overflow-x-auto font-tabular text-[var(--pg-ink)] m-0">
                 {WORKBENCH_SETTINGS_SNIPPET}

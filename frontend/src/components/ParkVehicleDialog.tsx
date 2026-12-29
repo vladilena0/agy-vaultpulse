@@ -170,7 +170,7 @@ export function ParkVehicleDialog({
             id="park-title"
             name="parkTitle"
             type="text"
-            placeholder="简短任务名…"
+            placeholder={kind === "parking" ? "简短任务名…" : "条目名称…"}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             className="pg-input"
